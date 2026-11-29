@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "project": {
+    "name": "Batchwise",
+    "productType": "Multi-Tenant Pharmacy ERP & FEFO POS",
+    "stack": [
+      "react",
+      "tailwind-v4",
+      "vite"
+    ]
+  },
+  "sources": {
+    "tokens": [
+      "src/index.css"
+    ],
+    "components": [
+      "src/components/ui"
+    ],
+    "assets": [
+      "src/assets"
+    ],
+    "instructions": []
+  },
+  "design": {
+    "colorMode": "light",
+    "colors": {
+      "--color-canvas": {
+        "value": "#f8faf8",
+        "source": "src/index.css"
+      },
+      "--color-surface": {
+        "value": "#ffffff",
+        "source": "src/index.css"
+      },
+      "--color-surface-muted": {
+        "value": "#f1f5f9",
+        "source": "src/index.css"
+      },
+      "--color-surface-subtle": {
+        "value": "#f8fafc",
+        "source": "src/index.css"
+      },
+      "--color-surface-tint": {
+        "value": "#ecfdf5",
+        "source": "src/index.css"
+      },
+      "--color-ink": {
+        "value": "#0f172a",
+        "source": "src/index.css"
+      },
+      "--color-ink-muted": {
+        "value": "#475569",
+        "source": "src/index.css"
+      },
+      "--color-ink-subtle": {
+        "value": "#64748b",
+        "source": "src/index.css"
+      },
+      "--color-brand": {
+        "value": "#047857",
+        "source": "src/index.css"
+      },
+      "--color-brand-hover": {
+        "value": "#065f46",
+        "source": "src/index.css"
+      },
+      "--color-brand-bright": {
+        "value": "#10b981",
+        "source": "src/index.css"
+      },
+      "--color-brand-soft": {
+        "value": "#d1fae5",
+        "source": "src/index.css"
+      },
+      "--color-accent": {
+        "value": "#0d9488",
+        "source": "src/index.css"
+      },
+      "--color-action": {
+        "value": "#0f172a",
+        "source": "src/index.css"
+      },
+      "--color-action-hover": {
+        "value": "#1e293b",
+        "source": "src/index.css"
+      },
+      "--color-border": {
+        "value": "#e2e8f0",
+        "source": "src/index.css"
+      },
+      "--color-warning": {
+        "value": "#b45309",
+        "source": "src/index.css"
+      },
+      "--color-warning-soft": {
+        "value": "#fef3c7",
+        "source": "src/index.css"
+      },
+      "--color-danger": {
+        "value": "#dc2626",
+        "source": "src/index.css"
+      },
+      "--color-danger-soft": {
+        "value": "#fee2e2",
+        "source": "src/index.css"
+      },
+      "--color-primary": {
+        "value": "#0f172a",
+        "source": "src/index.css"
+      },
+      "--color-on-primary": {
+        "value": "#ffffff",
+        "source": "src/index.css"
+      },
+      "--color-secondary": {
+        "value": "#475569",
+        "source": "src/index.css"
+      },
+      "--color-on-secondary": {
+        "value": "#ffffff",
+        "source": "src/index.css"
+      },
+      "--color-accent-token": {
+        "value": "#047857",
+        "source": "src/index.css"
+      },
+      "--color-background": {
+        "value": "#f8faf8",
+        "source": "src/index.css"
+      },
+      "--color-foreground": {
+        "value": "#0f172a",
+        "source": "src/index.css"
+      },
+      "--color-card": {
+        "value": "#ffffff",
+        "source": "src/index.css"
+      },
+      "--color-muted": {
+        "value": "#f1f5f9",
+        "source": "src/index.css"
+      },
+      "--color-muted-foreground": {
+        "value": "#475569",
+        "source": "src/index.css"
+      },
+      "--color-border-token": {
+        "value": "#e2e8f0",
+        "source": "src/index.css"
+      },
+      "--color-ring": {
+        "value": "#047857",
+        "source": "src/index.css"
+      },
+      "--ink-secondary": {
+        "value": "#475569",
+        "source": "src/index.css"
+      },
+      "--border-subtle": {
+        "value": "rgba(15, 23, 42, 0.08)",
+        "source": "src/index.css"
+      },
+      "--teal-accent": {
+        "value": "#0d9488",
+        "source": "src/index.css"
+      }
+    },
+    "typography": {
+      "--font-sans": {
+        "value": "'Poppins', -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "source": "src/index.css"
+      },
+      "--font-mono": {
+        "value": "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+        "source": "src/index.css"
+      }
+    },
+    "spacing": {},
+    "radius": {},
+    "shadows": {},
+    "motion": {
+      "--ease-expo-out": {
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "source": "src/index.css"
+      },
+      "--ease": {
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "source": "src/index.css"
+      }
+    },
+    "density": "dense-dashboard"
+  },
+  "components": {
+    "installed": [
+      "Badge",
+      "Button",
+      "Card",
+      "EmptyState",
+      "Modal",
+      "Skeleton",
+      "StatCard"
+    ],
+    "preferredPrimitives": [
+      "Button",
+      "Badge",
+      "Card",
+      "Modal",
+      "StatCard",
+      "EmptyState"
+    ],
+    "patterns": [
+      "Hero + Interactive Product Preview + Bento Features + CTA",
+      "Dense KPI Bento + SVG Donut + Actionable Feeds",
+      "FEFO Split-Pane Catalog & Sticky Cart POS"
+    ]
+  },
+  "constraints": {
+    "must": [
+      "Maintain >=4.5:1 normal text contrast across surfaces and primary buttons",
+      "Preserve keyboard focus-visible indicators on every interactive element and trap focus in dialogs",
+      "Use Lucide SVG icons instead of emojis for UI controls and status badges",
+      "Respect prefers-reduced-motion across animations and 3D tilt cards",
+      "Ensure mobile responsiveness down to 375px with >=44px primary touch targets"
+    ],
+    "avoid": [
+      "Uncontrolled hardcoded hex values inside JSX",
+      "outline-none without focus-visible replacement",
+      "transition-all on interactive cards/buttons",
+      "Blocking full-page spinners without layout skeleton states"
+    ]
+  },
+  "decisions": [
+    {
+      "id": "batchwise-design-system-v1",
+      "date": "2026-11-29",
+      "summary": "Unified light clinical emerald/slate token architecture (#047857 brand for WCAG 4.5:1+ white-text contrast, #0f172a ink, #f8faf8 canvas), tabular-nums JetBrains Mono metrics, accessible Modal focus trap/Escape handling, responsive Batch Ledger cards, SVG Donut composition chart, and skeleton loaders across all views."
+    }
+  ],
+  "evidence": [
+    {
+      "fact": "components.installed",
+      "source": "src/components/ui"
+    },
+    {
+      "fact": "design.colorMode:light",
+      "source": "src/index.css"
+    },
+    {
+      "fact": "design.tokens",
+      "source": "src/index.css"
+    },
+    {
+      "fact": "project.stack:react",
+      "source": "package.json"
+    },
+    {
+      "fact": "project.stack:tailwind-v4",
+      "source": "package.json"
+    },
+    {
+      "fact": "project.stack:vite",
+      "source": "package.json"
+    }
+  ],
+  "generatedAt": "2026-11-28T19:14:33.109Z"
+}

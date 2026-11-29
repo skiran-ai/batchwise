@@ -1,0 +1,234 @@
+from django.conf import settings
+from django.contrib.auth import authenticate
+from rest_framework import serializers
+
+from .auth_services import (
+    create_pharmacy_workspace_user,
+    find_user_by_identifier,
+    normalize_phone_number,
+)
+from .models import PharmacyProfile, User
+
+
+class PharmacyProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PharmacyProfile
+        fields = [
+            'id',
+            'store_name',
+            'drug_license_number',
+            'gstin',
+            'phone',
+            'address',
+            'country_code',
+            'currency_code',
+            'currency_symbol',
+            'tax_label',
+            'tax_rate',
+            'merchant_upi_vpa',
+            'upi_payee_name',
+            'updated_at',
+        ]
+        read_only_fields = ['id', 'updated_at']
+
+
+class UserSerializer(serializers.ModelSerializer):
+    role_display = serializers.CharField(source='get_role_display', read_only=True)
+    pharmacy = PharmacyProfileSerializer(read_only=True)
+    auth_providers = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            'id',
+            'username',
+            'email',
+            'role',
+            'role_display',
+            'phone_number',
+            'verified_phone',
+            'is_active',
+            'is_email_verified',
+            'is_phone_verified',
+            'auth_providers',
+            'pharmacy',
+        ]
+
+    def get_auth_providers(self, obj):
+        providers = []
+        if obj.has_usable_password():
+            providers.append('password')
+        if obj.is_phone_verified or obj.verified_phone:
+            providers.append('phone')
+        providers.extend(obj.social_accounts.values_list('provider', flat=True))
+        return providers
+
+
+class WorkspaceRegisterSerializer(serializers.Serializer):
+    """
+    Public SaaS signup: creates an isolated Pharmacy workspace and sets the founder as its ADMIN.
+    Supports optional canonical phone_number so founders can also sign in by phone.
+    """
+    username = serializers.CharField(max_length=150)
+    email = serializers.EmailField(required=True)
+    password = serializers.CharField(
+        write_only=True,
+        min_length=12,
+        error_messages={'min_length': 'Password must be at least 12 characters long.'}
+    )
+    phone_number = serializers.CharField(required=False, allow_blank=True, default='')
+    store_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    country_code = serializers.CharField(required=False, default='IN', max_length=5)
+
+    def validate_username(self, value):
+        cleaned = value.strip()
+        if len(cleaned) < 3:
+            raise serializers.ValidationError("Username must be at least 3 characters long.")
+        if not cleaned.replace('_', '').isalnum():
+            raise serializers.ValidationError("Username can only contain letters, numbers, and underscores.")
+        if User.objects.filter(username__iexact=cleaned).exists():
+            raise serializers.ValidationError("This username is already taken.")
+        return cleaned
+
+    def validate_email(self, value):
+        cleaned = value.strip().lower()
+        if User.objects.filter(email__iexact=cleaned).exists():
+            raise serializers.ValidationError("An account with this email already exists.")
+        return cleaned
+
+    def validate(self, attrs):
+        raw_phone = (attrs.get('phone_number') or '').strip()
+        country = (attrs.get('country_code') or 'IN').upper()
+        if raw_phone:
+            try:
+                canonical = normalize_phone_number(raw_phone, country)
+            except ValueError as exc:
+                raise serializers.ValidationError({'phone_number': str(exc)}) from exc
+            if (
+                User.objects.filter(verified_phone=canonical).exists()
+                or User.objects.filter(phone_number=canonical).exists()
+            ):
+                raise serializers.ValidationError(
+                    {'phone_number': 'An account with this phone number already exists.'}
+                )
+            attrs['phone_number'] = canonical
+        return attrs
+
+    def create(self, validated_data):
+        return create_pharmacy_workspace_user(
+            username=validated_data['username'],
+            email=validated_data['email'],
+            password=validated_data['password'],
+            phone_number=validated_data.get('phone_number', ''),
+            store_name=validated_data.get('store_name', ''),
+            country_code=validated_data.get('country_code', 'IN'),
+            is_email_verified=False,
+            is_phone_verified=False,
+        )
+
+
+class StaffCreateSerializer(serializers.ModelSerializer):
+    """Used strictly by a store ADMIN to provision staff inside their own pharmacy."""
+    email = serializers.EmailField(required=True)
+    password = serializers.CharField(
+        write_only=True,
+        min_length=12,
+        error_messages={'min_length': 'Password must be at least 12 characters long.'}
+    )
+
+    class Meta:
+        model = User
+        fields = ['username', 'email', 'password', 'role', 'phone_number']
+
+    def validate_username(self, value):
+        cleaned = value.strip()
+        if len(cleaned) < 3:
+            raise serializers.ValidationError("Username must be at least 3 characters long.")
+        if not cleaned.replace('_', '').isalnum():
+            raise serializers.ValidationError("Username can only contain letters, numbers, and underscores.")
+        return cleaned
+
+    def validate_phone_number(self, value):
+        raw = (value or '').strip()
+        if not raw:
+            return ''
+        pharmacy = self.context['pharmacy']
+        try:
+            return normalize_phone_number(raw, getattr(pharmacy, 'country_code', 'IN'))
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def create(self, validated_data):
+        pharmacy = self.context['pharmacy']
+        phone = validated_data.get('phone_number') or None
+        return User.objects.create_user(
+            username=validated_data['username'],
+            email=validated_data['email'],
+            password=validated_data['password'],
+            role=validated_data.get('role', User.Role.COUNTER_STAFF),
+            phone_number=phone,
+            pharmacy=pharmacy,
+            is_email_verified=True,
+        )
+
+
+class LoginSerializer(serializers.Serializer):
+    """Authenticates via username, verified email, or phone number + password."""
+    username = serializers.CharField(required=False, allow_blank=True)
+    identifier = serializers.CharField(required=False, allow_blank=True)
+    country_code = serializers.CharField(required=False, default='IN', max_length=5)
+    password = serializers.CharField(write_only=True)
+
+    def validate(self, data):
+        raw_identifier = (data.get('identifier') or data.get('username') or '').strip()
+        if not raw_identifier:
+            raise serializers.ValidationError("Enter your username, email, or phone number.")
+
+        matched_user = find_user_by_identifier(raw_identifier, data.get('country_code', 'IN'))
+        target_username = matched_user.username if matched_user else raw_identifier
+        user = authenticate(username=target_username, password=data['password'])
+
+        if not user:
+            raise serializers.ValidationError("Invalid credentials.")
+        if not user.is_active:
+            raise serializers.ValidationError("This account is inactive.")
+        if getattr(settings, 'REQUIRE_EMAIL_VERIFICATION', False) and not user.is_email_verified:
+            raise serializers.ValidationError("EMAIL_NOT_VERIFIED")
+        if not user.pharmacy:
+            user.pharmacy = PharmacyProfile.get_active_profile()
+            user.save(update_fields=['pharmacy'])
+        return user
+
+
+class PhoneOTPSendSerializer(serializers.Serializer):
+    phone_number = serializers.CharField(max_length=24)
+    purpose = serializers.ChoiceField(choices=['login', 'register'], default='login')
+    country_code = serializers.CharField(required=False, default='IN', max_length=5)
+
+
+class PhoneOTPVerifySerializer(serializers.Serializer):
+    phone_number = serializers.CharField(max_length=24)
+    otp_code = serializers.CharField(max_length=10)
+    purpose = serializers.ChoiceField(choices=['login', 'register'], default='login')
+    store_name = serializers.CharField(required=False, allow_blank=True, default='', max_length=255)
+    country_code = serializers.CharField(required=False, default='IN', max_length=5)
+
+
+class OAuthStartSerializer(serializers.Serializer):
+    intent = serializers.ChoiceField(choices=['login', 'register'], default='login')
+    store_name = serializers.CharField(required=False, allow_blank=True, default='', max_length=255)
+    country_code = serializers.CharField(required=False, default='IN', max_length=5)
+
+
+class OAuthExchangeSerializer(serializers.Serializer):
+    code = serializers.CharField(max_length=128)
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(
+        write_only=True,
+        min_length=12,
+        error_messages={'min_length': 'New password must be at least 12 characters long.'}
+    )
