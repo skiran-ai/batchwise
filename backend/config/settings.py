@@ -166,6 +166,11 @@ TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '').strip()
 TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '').strip()
 TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '').strip()
 
+# Platform SaaS Subscription Settlement (Batchwise Owner UPI Receiver)
+PLATFORM_UPI_VPA = os.environ.get('PLATFORM_UPI_VPA', '').strip()
+PLATFORM_UPI_NAME = os.environ.get('PLATFORM_UPI_NAME', 'Batchwise Cloud').strip()
+PLATFORM_UPI_PHONE = os.environ.get('PLATFORM_UPI_PHONE', '').strip()
+
 # Email Configuration (Console in dev; SMTP via env in production)
 EMAIL_BACKEND = os.environ.get('DJANGO_EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
 EMAIL_HOST = os.environ.get('EMAIL_HOST', '')

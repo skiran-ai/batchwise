@@ -148,7 +148,27 @@ class SalesOrderViewSet(viewsets.ReadOnlyModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # 4. Extract inclusive tax amount based on store tax_rate
+        # 4. Enforce cash tender server-side when cash amount is specified
+        payment_method = data.get('payment_method', 'CASH')
+        cash_tendered = data.get('cash_tendered')
+        change_returned = data.get('change_returned')
+        if payment_method == SalesOrder.PaymentMethod.CASH and cash_tendered is not None:
+            if cash_tendered < total_amount:
+                transaction.set_rollback(True)
+                return Response(
+                    {
+                        'error': (
+                            f'Cash tendered ({cash_tendered}) cannot be less than '
+                            f'the bill total ({total_amount}).'
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            change_returned = (cash_tendered - total_amount).quantize(
+                Decimal('0.01'), rounding=ROUND_HALF_UP
+            )
+
+        # 5. Extract inclusive tax amount based on store tax_rate
         tax_rate = pharmacy.tax_rate or Decimal('0.00')
         if tax_rate > 0:
             tax_amount = (total_amount * tax_rate / (Decimal('100.00') + tax_rate)).quantize(
@@ -162,11 +182,11 @@ class SalesOrderViewSet(viewsets.ReadOnlyModelViewSet):
             invoice_number=invoice_no,
             customer=customer,
             cashier=request.user,
-            payment_method=data.get('payment_method', 'CASH'),
+            payment_method=payment_method,
             payment_provider=data.get('payment_provider', ''),
             payment_reference=data.get('payment_reference', ''),
-            cash_tendered=data.get('cash_tendered'),
-            change_returned=data.get('change_returned'),
+            cash_tendered=cash_tendered,
+            change_returned=change_returned,
             tax_amount=tax_amount,
             total_amount=total_amount,
             status=SalesOrder.Status.COMPLETED,

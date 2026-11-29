@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.auth import login, logout
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
+from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.utils.encoding import force_bytes, force_str
@@ -20,7 +21,7 @@ from .auth_services import (
     issue_phone_otp,
     verify_phone_otp_and_resolve_user,
 )
-from .models import User
+from .models import PharmacyProfile, SubscriptionPayment, User
 from .oauth import (
     OAuthNotConfiguredError,
     complete_oauth_callback,
@@ -38,9 +39,12 @@ from .serializers import (
     PhoneOTPSendSerializer,
     PhoneOTPVerifySerializer,
     StaffCreateSerializer,
+    SubscriptionPaymentCreateSerializer,
+    SubscriptionPaymentSerializer,
     UserSerializer,
     WorkspaceRegisterSerializer,
 )
+from .subscription_plans import get_plan_pricing, serialize_public_plans
 
 logger = logging.getLogger(__name__)
 
@@ -503,3 +507,110 @@ class StaffDetailView(APIView):
             serializer.save()
             return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class SubscriptionPlansView(APIView):
+    """Public SaaS pricing tiers for the landing page without exposing private owner UPI details."""
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        return Response(
+            {
+                'currency': 'INR',
+                'currency_symbol': '₹',
+                'upi_checkout_enabled': bool(settings.PLATFORM_UPI_VPA),
+                'plans': serialize_public_plans(),
+            }
+        )
+
+
+class SubscriptionCheckoutView(APIView):
+    """
+    Authenticated Pharmacy Admin billing view:
+    - GET: returns store subscription state, canonical plans, platform owner UPI receiver details, and payment history.
+    - POST: records a manual UPI UTR payment with server-derived plan amount and status PENDING_VERIFICATION.
+    """
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        pharmacy = request.user.pharmacy
+        payments = pharmacy.subscription_payments.select_related('submitted_by')[:15]
+        return Response(
+            {
+                'subscription': {
+                    'plan': pharmacy.subscription_plan,
+                    'plan_label': pharmacy.get_subscription_plan_display(),
+                    'status': pharmacy.subscription_status,
+                    'status_label': pharmacy.get_subscription_status_display(),
+                    'valid_until': pharmacy.subscription_valid_until,
+                },
+                'plans': serialize_public_plans(),
+                'platform_upi': {
+                    'configured': bool(settings.PLATFORM_UPI_VPA),
+                    'vpa': settings.PLATFORM_UPI_VPA,
+                    'payee_name': settings.PLATFORM_UPI_NAME or 'Batchwise Cloud',
+                    'phone': settings.PLATFORM_UPI_PHONE,
+                },
+                'payments': SubscriptionPaymentSerializer(payments, many=True).data,
+            }
+        )
+
+    def post(self, request):
+        platform_vpa = settings.PLATFORM_UPI_VPA
+        if not platform_vpa:
+            return Response(
+                {
+                    'error': (
+                        'Platform UPI settlement is not configured yet. '
+                        'Set PLATFORM_UPI_VPA in backend environment settings.'
+                    )
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        serializer = SubscriptionPaymentCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        _, amount_inr, _ = get_plan_pricing(data['plan_code'], data['billing_cycle'])
+        pharmacy = request.user.pharmacy
+
+        with transaction.atomic():
+            payment = SubscriptionPayment.objects.create(
+                pharmacy=pharmacy,
+                submitted_by=request.user,
+                plan_code=data['plan_code'],
+                billing_cycle=data['billing_cycle'],
+                amount_inr=amount_inr,
+                payee_vpa=platform_vpa,
+                payee_phone=settings.PLATFORM_UPI_PHONE,
+                upi_app=(data.get('upi_app') or 'Any UPI App').strip(),
+                utr_reference=data['utr_reference'],
+                payer_vpa=data.get('payer_vpa', ''),
+                status=SubscriptionPayment.Status.PENDING_VERIFICATION,
+            )
+
+            if pharmacy.subscription_status in (
+                PharmacyProfile.SubscriptionStatus.TRIAL,
+                PharmacyProfile.SubscriptionStatus.EXPIRED,
+            ):
+                pharmacy.subscription_status = PharmacyProfile.SubscriptionStatus.PENDING_VERIFICATION
+                pharmacy.save(update_fields=['subscription_status', 'updated_at'])
+
+        return Response(
+            {
+                'message': (
+                    'UPI payment reference recorded! Your Batchwise workspace plan will activate '
+                    'as soon as the UTR is verified.'
+                ),
+                'payment': SubscriptionPaymentSerializer(payment).data,
+                'subscription': {
+                    'plan': pharmacy.subscription_plan,
+                    'plan_label': pharmacy.get_subscription_plan_display(),
+                    'status': pharmacy.subscription_status,
+                    'status_label': pharmacy.get_subscription_status_display(),
+                    'valid_until': pharmacy.subscription_valid_until,
+                },
+            },
+            status=status.HTTP_201_CREATED,
+        )

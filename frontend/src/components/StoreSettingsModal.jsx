@@ -3,6 +3,7 @@ import api from '../api';
 import Modal from './ui/Modal';
 import Button, { INPUT_FIELD_CLASS } from './ui/Button';
 import Badge from './ui/Badge';
+import LocalQrCode from './ui/LocalQrCode';
 import { Skeleton } from './ui/Skeleton';
 import { extractApiError } from '../utils/apiError';
 import {
@@ -80,14 +81,12 @@ function StoreSettingsContent({ onClose, onSaved }) {
   const vpaValid =
     !trimmedVpa || /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(trimmedVpa);
 
-  const previewQrUrl =
+  const previewQrIntent =
     trimmedVpa && vpaValid
-      ? `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(
-          `upi://pay?pa=${trimmedVpa}&pn=${encodeURIComponent(
-            form.upi_payee_name || form.store_name || 'Pharmacy'
-          )}&am=1.00&cu=INR&tn=${encodeURIComponent('Batchwise Test')}`
-        )}`
-      : null;
+      ? `upi://pay?pa=${encodeURIComponent(trimmedVpa)}&pn=${encodeURIComponent(
+          form.upi_payee_name || form.store_name || 'Pharmacy'
+        )}&am=1.00&cu=INR&tn=${encodeURIComponent('Batchwise Test')}`
+      : '';
 
   const handlePresetChange = (countryCode) => {
     const preset = CURRENCY_PRESETS.find((c) => c.country === countryCode);
@@ -401,14 +400,12 @@ function StoreSettingsContent({ onClose, onSaved }) {
                   </div>
 
                   <div className="sm:col-span-4 text-center space-y-1.5">
-                    {previewQrUrl ? (
+                    {previewQrIntent ? (
                       <>
-                        <img
-                          src={previewQrUrl}
+                        <LocalQrCode
+                          value={previewQrIntent}
+                          size={112}
                           alt="Live Verification UPI QR"
-                          width="112"
-                          height="112"
-                          loading="lazy"
                           className="w-28 h-28 mx-auto rounded-xl border border-emerald-200 bg-surface p-1"
                         />
                         <span className="text-[10px] font-semibold text-emerald-900 block">

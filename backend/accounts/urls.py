@@ -16,6 +16,8 @@ from .views import (
     StaffDetailView,
     StaffManagementView,
     StoreProfileView,
+    SubscriptionCheckoutView,
+    SubscriptionPlansView,
     VerifyEmailView,
 )
 
@@ -29,6 +31,8 @@ urlpatterns = [
     path('logout/', LogoutView.as_view(), name='logout'),
     path('me/', CurrentUserView.as_view(), name='current-user'),
     path('store-profile/', StoreProfileView.as_view(), name='store-profile'),
+    path('subscription/plans/', SubscriptionPlansView.as_view(), name='subscription-plans'),
+    path('subscription/', SubscriptionCheckoutView.as_view(), name='subscription-checkout'),
     path('staff/', StaffManagementView.as_view(), name='staff-list-create'),
     path('staff/<int:pk>/', StaffDetailView.as_view(), name='staff-detail'),
     path('phone/send-otp/', PhoneOTPSendView.as_view(), name='phone-send-otp'),

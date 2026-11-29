@@ -13,7 +13,8 @@ from django.utils.http import urlsafe_base64_encode
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import PharmacyProfile, PhoneOTP, SocialAccount, User
+from decimal import Decimal
+from .models import PharmacyProfile, PhoneOTP, SocialAccount, SubscriptionPayment, User
 
 
 class WorkspaceAuthAndStaffTests(APITestCase):
@@ -438,3 +439,111 @@ class WorkspaceAuthAndStaffTests(APITestCase):
                     provider_user_id=profile_payload['provider_user_id'],
                 ).exists()
             )
+
+
+class SubscriptionBillingTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.plans_url = reverse('subscription-plans')
+        self.sub_url = reverse('subscription-checkout')
+        self.store_url = reverse('store-profile')
+        self.pharmacy = PharmacyProfile.objects.create(store_name='CarePlus Pharma')
+        self.admin = User.objects.create_user(
+            username='care_admin',
+            email='admin@careplus.in',
+            password='AdminSecurePass12',
+            role=User.Role.ADMIN,
+            pharmacy=self.pharmacy,
+            is_email_verified=True,
+        )
+        self.cashier = User.objects.create_user(
+            username='care_cashier',
+            email='cashier@careplus.in',
+            password='CashierSecurePass12',
+            role=User.Role.COUNTER_STAFF,
+            pharmacy=self.pharmacy,
+            is_email_verified=True,
+        )
+
+    @override_settings(
+        PLATFORM_UPI_VPA='owner-test@okaxis',
+        PLATFORM_UPI_NAME='Batchwise Cloud',
+        PLATFORM_UPI_PHONE='9000012345',
+    )
+    def test_public_plans_privacy_admin_utr_submission_and_activation(self):
+        # Public endpoint shows plan catalog without leaking owner VPA or phone
+        pub_res = self.client.get(self.plans_url)
+        self.assertEqual(pub_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(pub_res.data['upi_checkout_enabled'])
+        self.assertNotIn('owner-test@okaxis', str(pub_res.data))
+        self.assertNotIn('9000012345', str(pub_res.data))
+        self.assertEqual(len(pub_res.data['plans']), 3)
+
+        # Cashier cannot access admin billing endpoint
+        self.client.force_authenticate(user=self.cashier)
+        self.assertEqual(self.client.get(self.sub_url).status_code, status.HTTP_403_FORBIDDEN)
+
+        # Store Admin sees owner UPI details and cannot spoof subscription via store-profile
+        self.client.force_authenticate(user=self.admin)
+        spoof_res = self.client.put(
+            self.store_url,
+            {
+                'store_name': 'CarePlus Flagship',
+                'subscription_status': 'ACTIVE',
+                'subscription_plan': 'ENTERPRISE',
+            },
+            format='json',
+        )
+        self.assertEqual(spoof_res.status_code, status.HTTP_200_OK)
+        self.pharmacy.refresh_from_db()
+        self.assertEqual(self.pharmacy.store_name, 'CarePlus Flagship')
+        self.assertEqual(self.pharmacy.subscription_status, PharmacyProfile.SubscriptionStatus.TRIAL)
+
+        bill_res = self.client.get(self.sub_url)
+        self.assertEqual(bill_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(bill_res.data['platform_upi']['configured'])
+        self.assertEqual(bill_res.data['platform_upi']['vpa'], 'owner-test@okaxis')
+        self.assertEqual(bill_res.data['platform_upi']['phone'], '9000012345')
+
+        # Client cannot force amount or instant ACTIVE status when submitting UTR
+        post_res = self.client.post(
+            self.sub_url,
+            {
+                'plan_code': 'GROWTH',
+                'billing_cycle': 'ANNUAL',
+                'amount_inr': '1.00',
+                'status': 'VERIFIED',
+                'upi_app': 'GPay',
+                'utr_reference': '4321 9876 5432',
+                'payer_vpa': 'careplus@okicici',
+            },
+            format='json',
+        )
+        self.assertEqual(post_res.status_code, status.HTTP_201_CREATED)
+        payment = SubscriptionPayment.objects.get(id=post_res.data['payment']['id'])
+        self.assertEqual(payment.amount_inr, Decimal('24990.00'))
+        self.assertEqual(payment.utr_reference, '432198765432')
+        self.assertEqual(payment.status, SubscriptionPayment.Status.PENDING_VERIFICATION)
+        self.pharmacy.refresh_from_db()
+        self.assertEqual(self.pharmacy.subscription_status, PharmacyProfile.SubscriptionStatus.PENDING_VERIFICATION)
+
+        # Replay of identical UTR must fail cleanly
+        dup_res = self.client.post(
+            self.sub_url,
+            {
+                'plan_code': 'STARTER',
+                'billing_cycle': 'MONTHLY',
+                'utr_reference': '432198765432',
+            },
+            format='json',
+        )
+        self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Platform owner approves payment in Admin -> workspace activates cleanly
+        payment.approve_and_activate(notes='Matched GPay credit')
+        self.pharmacy.refresh_from_db()
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, SubscriptionPayment.Status.VERIFIED)
+        self.assertEqual(self.pharmacy.subscription_plan, PharmacyProfile.SubscriptionPlan.GROWTH)
+        self.assertEqual(self.pharmacy.subscription_status, PharmacyProfile.SubscriptionStatus.ACTIVE)
+        self.assertIsNotNone(self.pharmacy.subscription_valid_until)

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Modal from './ui/Modal';
 import Button, { INPUT_FIELD_CLASS } from './ui/Button';
+import LocalQrCode from './ui/LocalQrCode';
 import { formatMoney } from '../utils/currency';
 import {
   QrCode,
@@ -64,12 +65,6 @@ function PaymentGatewayContent({
         payeeName
       )}&am=${totalAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Pharmacy POS Bill')}`
     : '';
-
-  const qrCodeUrl = hasMerchantVpa
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-        upiIntentUrl
-      )}&margin=8`
-    : null;
 
   const handleConfirmPayment = (selectedCategory, providerLabel = selectedCategory) => {
     setIsProcessing(true);
@@ -174,12 +169,10 @@ function PaymentGatewayContent({
           ) : (
             <>
               <div className="relative inline-block p-4 bg-surface rounded-3xl border border-border shadow-md">
-                <img
-                  src={qrCodeUrl}
+                <LocalQrCode
+                  value={upiIntentUrl}
+                  size={176}
                   alt="Dynamic Store UPI QR"
-                  width="176"
-                  height="176"
-                  loading="lazy"
                   className="w-44 h-44 mx-auto rounded-xl"
                 />
                 <div className="absolute inset-x-0 bottom-1 flex justify-center">

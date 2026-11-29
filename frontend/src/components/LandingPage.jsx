@@ -1,4 +1,5 @@
-import React, { useState, lazy, Suspense } from 'react';
+import React, { useEffect, useState, lazy, Suspense } from 'react';
+import api from '../api';
 import MaskedHeading from './MaskedHeading';
 import DepthCard from './DepthCard';
 import Button from './ui/Button';
@@ -8,6 +9,7 @@ import ScrollReveal from './ui/ScrollReveal';
 import ScrollProgressBar from './ui/ScrollProgressBar';
 import ClinicalShaderBackdrop from './ClinicalShaderBackdrop';
 import { getAutoHideHeaderClass, useScrollDirection } from '../hooks/useScrollDirection';
+import { DEFAULT_SAAS_PLANS, formatInrPrice } from '../utils/subscriptionPlans';
 
 const MedicalHero3DStage = lazy(() => import('./MedicalHero3DStage'));
 import {
@@ -122,7 +124,26 @@ const WORKFLOW_ROLES = [
 
 export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCookies }) {
   const [previewTab, setPreviewTab] = useState('fefo');
+  const [pricingCycle, setPricingCycle] = useState('MONTHLY');
+  const [saasPlans, setSaasPlans] = useState(DEFAULT_SAAS_PLANS);
   const activePreview = HERO_BATCH_TABS.find((t) => t.id === previewTab) || HERO_BATCH_TABS[0];
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/accounts/subscription/plans/')
+      .then((res) => {
+        if (active && Array.isArray(res.data?.plans) && res.data.plans.length) {
+          setSaasPlans(res.data.plans);
+        }
+      })
+      .catch(() => {
+        // Offline/dev fallback keeps DEFAULT_SAAS_PLANS rendered cleanly
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const { isHidden: isHeaderHidden, isScrolled: isHeaderScrolled } = useScrollDirection({
     hideAfter: 72,
@@ -165,6 +186,9 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
             </a>
             <a href="#workflows" className="hover:text-brand transition-colors py-2">
               Role Workflows
+            </a>
+            <a href="#pricing" className="hover:text-brand transition-colors py-2">
+              Pricing
             </a>
           </nav>
 
@@ -500,6 +524,112 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
                         <h3 className="text-sm font-bold text-ink">{item.role}</h3>
                         <p className="text-xs text-ink-muted leading-relaxed">{item.summary}</p>
                       </div>
+                    </Card>
+                  </ScrollReveal>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* SaaS Pricing & Direct UPI Licensing */}
+        <section id="pricing" className="py-16 px-4 sm:px-8 border-t border-border bg-canvas">
+          <div className="max-w-6xl mx-auto space-y-8">
+            <ScrollReveal
+              variant="up"
+              className="flex flex-col md:flex-row md:items-end justify-between gap-4"
+            >
+              <div className="space-y-2 max-w-2xl">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-brand">
+                  SaaS Licensing &amp; Direct UPI
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-ink">
+                  Predictable Pharmacy Plans. Zero Gateway Cut on Your Counter Sales.
+                </h2>
+                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
+                  Your retail POS bills always settle directly to your store&apos;s own bank UPI. Subscribe to Batchwise workspace tiers directly inside Admin Settings via UPI QR &amp; UTR verification.
+                </p>
+              </div>
+
+              <div className="inline-flex p-1 rounded-xl bg-surface-muted border border-border self-start md:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPricingCycle('MONTHLY')}
+                  aria-pressed={pricingCycle === 'MONTHLY'}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    pricingCycle === 'MONTHLY'
+                      ? 'bg-action text-white shadow-2xs'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPricingCycle('ANNUAL')}
+                  aria-pressed={pricingCycle === 'ANNUAL'}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    pricingCycle === 'ANNUAL'
+                      ? 'bg-brand text-white shadow-2xs'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Annual • Save 17%
+                </button>
+              </div>
+            </ScrollReveal>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+              {saasPlans.map((plan, idx) => {
+                const isFeatured = Boolean(plan.recommended);
+                const price = pricingCycle === 'ANNUAL' ? plan.annual_inr : plan.monthly_inr;
+                return (
+                  <ScrollReveal key={plan.code} variant="up" delay={idx * 80} className="h-full">
+                    <Card
+                      className={`h-full p-6 flex flex-col justify-between gap-6 ${
+                        isFeatured
+                          ? 'bg-surface border-brand ring-2 ring-brand/15 shadow-lg'
+                          : 'bg-surface-subtle'
+                      }`}
+                    >
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-base font-black text-ink">{plan.name}</h3>
+                          <Badge variant={isFeatured ? 'brand' : 'slate'}>{plan.badge}</Badge>
+                        </div>
+                        <p className="text-xs text-ink-muted leading-relaxed">{plan.tagline}</p>
+
+                        <div className="pt-1 flex items-baseline gap-1.5">
+                          <span className="text-3xl font-mono font-black text-ink">
+                            {formatInrPrice(price)}
+                          </span>
+                          <span className="text-xs font-semibold text-ink-muted">
+                            /{pricingCycle === 'ANNUAL' ? 'year' : 'month'}
+                          </span>
+                        </div>
+
+                        <ul className="space-y-2.5 pt-2 border-t border-border text-xs text-ink">
+                          {plan.features.map((feat) => (
+                            <li key={feat} className="flex items-start gap-2">
+                              <CheckCircle2
+                                className="w-4 h-4 text-brand shrink-0 mt-0.5"
+                                aria-hidden="true"
+                              />
+                              <span>{feat}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <Button
+                        variant={isFeatured ? 'primary' : 'secondary'}
+                        size="md"
+                        onClick={() => onEnterApp()}
+                        className="w-full"
+                      >
+                        <span>Start 14-Day Trial &amp; Pay via UPI</span>
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </Button>
                     </Card>
                   </ScrollReveal>
                 );

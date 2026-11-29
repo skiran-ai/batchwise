@@ -72,3 +72,9 @@ services:
         value: "https://api.openai.com/v1"
       - key: LLM_MODEL
         value: "gpt-4o-mini"
+      - key: PLATFORM_UPI_VPA
+        sync: false
+      - key: PLATFORM_UPI_NAME
+        value: "Batchwise Cloud"
+      - key: PLATFORM_UPI_PHONE
+        sync: false

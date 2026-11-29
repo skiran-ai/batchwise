@@ -34,7 +34,7 @@ npm run dev
 
 1. **Backend (Render Blueprint via `render.yaml`):**
    - Connect this repository on Render and apply [`render.yaml`](./render.yaml).
-   - Set environment variables in Render Dashboard (`FRONTEND_URL`, `BACKEND_PUBLIC_URL`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `LLM_API_KEY`, plus optional `EMAIL_HOST*`, `TWILIO_*`, and `GOOGLE_OAUTH_*` / `FACEBOOK_APP_*` / `TWITTER_OAUTH_*`).
+   - Set environment variables in Render Dashboard (`FRONTEND_URL`, `BACKEND_PUBLIC_URL`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `LLM_API_KEY`, `PLATFORM_UPI_VPA`, `PLATFORM_UPI_PHONE`, plus optional `EMAIL_HOST*`, `TWILIO_*`, and `GOOGLE_OAUTH_*` / `FACEBOOK_APP_*` / `TWITTER_OAUTH_*`).
 2. **Frontend (Vercel):**
    - Import this repository on Vercel and set **Root Directory** to `frontend`.
    - Set **Environment Variables**: `VITE_API_URL=https://<your-render-service>.onrender.com/api` (plus optional `VITE_SENTRY_DSN`, `VITE_POSTHOG_KEY`).

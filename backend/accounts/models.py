@@ -1,7 +1,9 @@
+from datetime import timedelta
 from decimal import Decimal
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import RegexValidator
-from django.db import models
+from django.db import models, transaction
+from django.utils import timezone
 
 
 upi_vpa_validator = RegexValidator(
@@ -13,8 +15,21 @@ upi_vpa_validator = RegexValidator(
 class PharmacyProfile(models.Model):
     """
     Multi-tenant Pharmacy / Store workspace.
-    Stores the pharmacy's legal identity, localization/currency, tax config, and settlement details.
+    Stores the pharmacy's legal identity, localization/currency, tax config,
+    POS settlement details, and Batchwise SaaS subscription status.
     """
+    class SubscriptionPlan(models.TextChoices):
+        TRIAL = 'TRIAL', '14-Day Clinical Trial'
+        STARTER = 'STARTER', 'Starter Store'
+        GROWTH = 'GROWTH', 'Growth Multi-Counter'
+        ENTERPRISE = 'ENTERPRISE', 'Chain & Hospital'
+
+    class SubscriptionStatus(models.TextChoices):
+        TRIAL = 'TRIAL', 'Trial Active'
+        PENDING_VERIFICATION = 'PENDING_VERIFICATION', 'Payment Under Verification'
+        ACTIVE = 'ACTIVE', 'Active'
+        EXPIRED = 'EXPIRED', 'Expired'
+
     store_name = models.CharField(max_length=255, default="Batchwise Pharmacy")
     drug_license_number = models.CharField(max_length=100, default="DL-2026-PENDING")
     gstin = models.CharField(max_length=30, blank=True, default="")
@@ -42,6 +57,20 @@ class PharmacyProfile(models.Model):
         default="",
         help_text="Business name shown inside customer's GPay/PhonePe app"
     )
+
+    # Batchwise SaaS Subscription State (read-only via StoreProfileView; activated by platform verification)
+    subscription_plan = models.CharField(
+        max_length=20,
+        choices=SubscriptionPlan.choices,
+        default=SubscriptionPlan.TRIAL,
+    )
+    subscription_status = models.CharField(
+        max_length=24,
+        choices=SubscriptionStatus.choices,
+        default=SubscriptionStatus.TRIAL,
+    )
+    subscription_valid_until = models.DateField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True, null=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -160,3 +189,127 @@ class OAuthExchangeCode(models.Model):
     is_new_workspace = models.BooleanField(default=False)
     expires_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class SubscriptionPayment(models.Model):
+    """
+    Manual UPI / UTR SaaS subscription payment ledger settling directly to the Batchwise platform owner's UPI.
+    Always enters as PENDING_VERIFICATION and is only marked VERIFIED after platform admin confirmation.
+    """
+    class PlanCode(models.TextChoices):
+        STARTER = 'STARTER', 'Starter Store'
+        GROWTH = 'GROWTH', 'Growth Multi-Counter'
+        ENTERPRISE = 'ENTERPRISE', 'Chain & Hospital'
+
+    class BillingCycle(models.TextChoices):
+        MONTHLY = 'MONTHLY', 'Monthly (30 days)'
+        ANNUAL = 'ANNUAL', 'Annual (365 days)'
+
+    class Status(models.TextChoices):
+        PENDING_VERIFICATION = 'PENDING_VERIFICATION', 'Pending Verification'
+        VERIFIED = 'VERIFIED', 'Verified & Activated'
+        REJECTED = 'REJECTED', 'Rejected'
+
+    pharmacy = models.ForeignKey(
+        PharmacyProfile,
+        on_delete=models.CASCADE,
+        related_name='subscription_payments',
+    )
+    submitted_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='submitted_subscription_payments',
+    )
+    plan_code = models.CharField(max_length=20, choices=PlanCode.choices)
+    billing_cycle = models.CharField(max_length=16, choices=BillingCycle.choices, default=BillingCycle.MONTHLY)
+    amount_inr = models.DecimalField(max_digits=10, decimal_places=2)
+    payee_vpa = models.CharField(max_length=120)
+    payee_phone = models.CharField(max_length=24, blank=True, default='')
+    upi_app = models.CharField(max_length=40, blank=True, default='Any UPI App')
+    utr_reference = models.CharField(
+        max_length=64,
+        unique=True,
+        help_text="12-digit UPI UTR / Bank transaction reference submitted by the store owner.",
+    )
+    payer_vpa = models.CharField(
+        max_length=120,
+        blank=True,
+        default='',
+        validators=[upi_vpa_validator],
+    )
+    status = models.CharField(
+        max_length=24,
+        choices=Status.choices,
+        default=Status.PENDING_VERIFICATION,
+    )
+    admin_notes = models.TextField(blank=True, default='')
+    verified_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='verified_subscription_payments',
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.pharmacy.store_name} - {self.plan_code} ({self.utr_reference}) [{self.status}]"
+
+    @transaction.atomic
+    def approve_and_activate(self, admin_user=None, notes=''):
+        """Verify UTR payment and activate or extend the pharmacy's SaaS subscription atomically."""
+        if self.status == self.Status.VERIFIED:
+            return
+        days = 365 if self.billing_cycle == self.BillingCycle.ANNUAL else 30
+        today = timezone.localdate()
+        base_date = self.pharmacy.subscription_valid_until
+        start_from = base_date if (base_date and base_date > today) else today
+
+        self.pharmacy.subscription_plan = self.plan_code
+        self.pharmacy.subscription_status = PharmacyProfile.SubscriptionStatus.ACTIVE
+        self.pharmacy.subscription_valid_until = start_from + timedelta(days=days)
+        self.pharmacy.save(
+            update_fields=[
+                'subscription_plan',
+                'subscription_status',
+                'subscription_valid_until',
+                'updated_at',
+            ]
+        )
+
+        self.status = self.Status.VERIFIED
+        self.verified_by = admin_user
+        self.verified_at = timezone.now()
+        if notes:
+            self.admin_notes = notes
+        self.save(update_fields=['status', 'verified_by', 'verified_at', 'admin_notes', 'updated_at'])
+
+    @transaction.atomic
+    def reject(self, admin_user=None, notes=''):
+        """Mark payment rejected and revert store status out of PENDING_VERIFICATION when appropriate."""
+        self.status = self.Status.REJECTED
+        self.verified_by = admin_user
+        self.verified_at = timezone.now()
+        if notes:
+            self.admin_notes = notes
+        self.save(update_fields=['status', 'verified_by', 'verified_at', 'admin_notes', 'updated_at'])
+
+        if self.pharmacy.subscription_status == PharmacyProfile.SubscriptionStatus.PENDING_VERIFICATION:
+            has_other_pending = self.pharmacy.subscription_payments.filter(
+                status=self.Status.PENDING_VERIFICATION
+            ).exists()
+            if not has_other_pending:
+                today = timezone.localdate()
+                valid_until = self.pharmacy.subscription_valid_until
+                if valid_until and valid_until >= today and self.pharmacy.subscription_plan != PharmacyProfile.SubscriptionPlan.TRIAL:
+                    self.pharmacy.subscription_status = PharmacyProfile.SubscriptionStatus.ACTIVE
+                else:
+                    self.pharmacy.subscription_status = PharmacyProfile.SubscriptionStatus.TRIAL
+                self.pharmacy.save(update_fields=['subscription_status', 'updated_at'])

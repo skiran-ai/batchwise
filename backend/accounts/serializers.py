@@ -1,3 +1,4 @@
+import re
 from django.conf import settings
 from django.contrib.auth import authenticate
 from rest_framework import serializers
@@ -7,7 +8,7 @@ from .auth_services import (
     find_user_by_identifier,
     normalize_phone_number,
 )
-from .models import PharmacyProfile, User
+from .models import PharmacyProfile, SubscriptionPayment, User, upi_vpa_validator
 
 
 class PharmacyProfileSerializer(serializers.ModelSerializer):
@@ -27,9 +28,18 @@ class PharmacyProfileSerializer(serializers.ModelSerializer):
             'tax_rate',
             'merchant_upi_vpa',
             'upi_payee_name',
+            'subscription_plan',
+            'subscription_status',
+            'subscription_valid_until',
             'updated_at',
         ]
-        read_only_fields = ['id', 'updated_at']
+        read_only_fields = [
+            'id',
+            'subscription_plan',
+            'subscription_status',
+            'subscription_valid_until',
+            'updated_at',
+        ]
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -232,3 +242,58 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         min_length=12,
         error_messages={'min_length': 'New password must be at least 12 characters long.'}
     )
+
+
+UTR_REGEX = re.compile(r'^[A-Za-z0-9]{8,40}$')
+
+
+class SubscriptionPaymentSerializer(serializers.ModelSerializer):
+    submitted_by_username = serializers.CharField(source='submitted_by.username', read_only=True)
+
+    class Meta:
+        model = SubscriptionPayment
+        fields = [
+            'id',
+            'plan_code',
+            'billing_cycle',
+            'amount_inr',
+            'payee_vpa',
+            'payee_phone',
+            'upi_app',
+            'utr_reference',
+            'payer_vpa',
+            'status',
+            'admin_notes',
+            'submitted_by_username',
+            'verified_at',
+            'created_at',
+        ]
+
+
+class SubscriptionPaymentCreateSerializer(serializers.Serializer):
+    plan_code = serializers.ChoiceField(choices=SubscriptionPayment.PlanCode.choices)
+    billing_cycle = serializers.ChoiceField(
+        choices=SubscriptionPayment.BillingCycle.choices,
+        default=SubscriptionPayment.BillingCycle.MONTHLY,
+    )
+    upi_app = serializers.CharField(required=False, allow_blank=True, default='Any UPI App', max_length=40)
+    utr_reference = serializers.CharField(max_length=64)
+    payer_vpa = serializers.CharField(required=False, allow_blank=True, default='', max_length=120)
+
+    def validate_utr_reference(self, value):
+        cleaned = re.sub(r'[\s\-]+', '', (value or '').strip()).upper()
+        if not UTR_REGEX.match(cleaned):
+            raise serializers.ValidationError(
+                'Enter a valid UPI UTR / transaction reference (8-40 letters or digits, e.g. 431298765432).'
+            )
+        if SubscriptionPayment.objects.filter(utr_reference__iexact=cleaned).exists():
+            raise serializers.ValidationError(
+                'This UTR reference has already been submitted. Enter a new transaction reference.'
+            )
+        return cleaned
+
+    def validate_payer_vpa(self, value):
+        cleaned = (value or '').strip()
+        if cleaned:
+            upi_vpa_validator(cleaned)
+        return cleaned

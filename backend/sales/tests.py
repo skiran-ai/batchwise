@@ -154,3 +154,19 @@ class MultiTenantCheckoutAndComplianceTests(APITestCase):
         )
         self.assertEqual(exp_res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(SalesOrder.objects.filter(pharmacy=self.store_a).count(), 2)
+
+        # Insufficient cash tender must be rejected with full atomic stock rollback
+        self.valid_batch.refresh_from_db()
+        stock_before = self.valid_batch.current_stock
+        low_cash_res = self.client.post(
+            self.checkout_url,
+            {
+                'payment_method': 'CASH',
+                'cash_tendered': '10.00',
+                'items': [{'batch_id': self.valid_batch.id, 'quantity': 2}],
+            },
+            format='json',
+        )
+        self.assertEqual(low_cash_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.valid_batch.refresh_from_db()
+        self.assertEqual(self.valid_batch.current_stock, stock_before)

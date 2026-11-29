@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import api from '../api';
 import StoreSettingsModal from './StoreSettingsModal';
+import SubscriptionModal from './SubscriptionModal';
 import Button from './ui/Button';
 import Badge from './ui/Badge';
 import Card from './ui/Card';
@@ -10,6 +11,10 @@ import { DashboardSkeleton } from './ui/Skeleton';
 import ScrollReveal from './ui/ScrollReveal';
 import { formatMoney } from '../utils/currency';
 import { captureException } from '../utils/telemetry';
+import {
+  formatSubscriptionStatusLabel,
+  getSubscriptionBadgeVariant,
+} from '../utils/subscriptionPlans';
 import {
   TrendingUp,
   Wallet,
@@ -21,6 +26,7 @@ import {
   PieChart,
   Activity,
   Building2,
+  Crown,
   RefreshCw,
 } from 'lucide-react';
 
@@ -29,6 +35,7 @@ export default function AdminDashboard({ onNavigate, storeProfile, onStoreUpdate
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSubscriptionOpen, setIsSubscriptionOpen] = useState(false);
   const [todayStr] = useState(() =>
     new Date().toLocaleDateString('en-US', {
       day: 'numeric',
@@ -115,6 +122,15 @@ export default function AdminDashboard({ onNavigate, storeProfile, onStoreUpdate
                 {storeProfile?.store_name || 'Overview'}
               </h1>
               <Badge variant="brand">LIVE TELEMETRY</Badge>
+              <Badge
+                variant={getSubscriptionBadgeVariant(storeProfile?.subscription_status)}
+              >
+                {storeProfile?.subscription_plan && storeProfile.subscription_plan !== 'TRIAL'
+                  ? `${storeProfile.subscription_plan} • ${formatSubscriptionStatusLabel(
+                      storeProfile.subscription_status
+                    )}`
+                  : formatSubscriptionStatusLabel(storeProfile?.subscription_status)}
+              </Badge>
             </div>
             <p className="text-xs text-ink-muted">
               Currency: <strong className="text-ink">{storeProfile?.currency_code || 'INR'}</strong> •{' '}
@@ -124,7 +140,7 @@ export default function AdminDashboard({ onNavigate, storeProfile, onStoreUpdate
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-wrap items-center gap-2">
           <div className="hidden xl:flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl bg-surface-subtle border border-border text-xs text-ink-muted font-semibold">
             <Calendar className="w-3.5 h-3.5 text-ink-subtle" aria-hidden="true" />
             <span>{todayStr}</span>
@@ -136,6 +152,15 @@ export default function AdminDashboard({ onNavigate, storeProfile, onStoreUpdate
           <Button variant="secondary" size="md" onClick={() => onNavigate('ai-purchases')}>
             <Bot className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
             <span>AI Ingestion</span>
+          </Button>
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={() => setIsSubscriptionOpen(true)}
+            className="hover:bg-surface-tint hover:border-emerald-300"
+          >
+            <Crown className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
+            <span>Plan &amp; Billing</span>
           </Button>
           <Button
             variant="secondary"
@@ -548,6 +573,15 @@ export default function AdminDashboard({ onNavigate, storeProfile, onStoreUpdate
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         onSaved={(updated) => {
+          if (onStoreUpdated) onStoreUpdated(updated);
+        }}
+      />
+
+      <SubscriptionModal
+        isOpen={isSubscriptionOpen}
+        onClose={() => setIsSubscriptionOpen(false)}
+        storeProfile={storeProfile}
+        onSubscriptionUpdated={(updated) => {
           if (onStoreUpdated) onStoreUpdated(updated);
         }}
       />
