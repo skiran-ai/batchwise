@@ -8,6 +8,7 @@ import Card from './ui/Card';
 import ScrollReveal from './ui/ScrollReveal';
 import ScrollProgressBar from './ui/ScrollProgressBar';
 import ClinicalShaderBackdrop from './ClinicalShaderBackdrop';
+import ErrorBoundary from './ErrorBoundary';
 import { getAutoHideHeaderClass, useScrollDirection } from '../hooks/useScrollDirection';
 import { DEFAULT_SAAS_PLANS, formatInrPrice } from '../utils/subscriptionPlans';
 
@@ -122,6 +123,18 @@ const WORKFLOW_ROLES = [
   },
 ];
 
+const HERO_FALLBACK_MEDIA = (
+  <div className="rounded-[28px] sm:rounded-[32px] border border-emerald-200/80 bg-surface p-2 shadow-xl">
+    <img
+      src="/images/hero-pharmacy.webp"
+      alt="Modern sunlit clinical pharmacy dispensary with organized batch shelves"
+      width="1280"
+      height="714"
+      className="w-full h-[260px] sm:h-[380px] object-cover rounded-2xl"
+    />
+  </div>
+);
+
 export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCookies }) {
   const [previewTab, setPreviewTab] = useState('fefo');
   const [pricingCycle, setPricingCycle] = useState('MONTHLY');
@@ -207,7 +220,7 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
 
       <main id="top" className="flex-1">
         {/* 3D Animated Medical Hero with WebGL Clinical Fluted Glass Backdrop */}
-        <section className="relative overflow-hidden bg-canvas pt-5 pb-10 sm:pt-12 sm:pb-16 lg:min-h-[calc(100dvh-76px)] lg:flex lg:items-center px-4 sm:px-8 border-b border-border/80">
+        <section className="relative overflow-hidden bg-canvas pt-5 pb-10 sm:pt-12 sm:pb-16 hero-viewport-height lg:flex lg:items-center px-4 sm:px-8 border-b border-border/80">
           <ClinicalShaderBackdrop />
 
           {/* Architectural clinical grid lines (subtle background frame) */}
@@ -279,17 +292,11 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
 
             {/* Interactive 3D Clinical Medical Capsule & Helix Stage */}
             <div className="lg:col-span-6 animate-rise">
-              <Suspense
-                fallback={
-                  <div className="rounded-[28px] sm:rounded-[32px] border border-emerald-200/80 bg-surface-tint/60 h-[400px] sm:h-[460px] lg:h-[500px] flex items-center justify-center">
-                    <span className="text-[11px] font-mono uppercase tracking-widest text-ink-muted">
-                      Loading 3D Clinical Model...
-                    </span>
-                  </div>
-                }
-              >
-                <MedicalHero3DStage />
-              </Suspense>
+              <ErrorBoundary fallback={HERO_FALLBACK_MEDIA}>
+                <Suspense fallback={HERO_FALLBACK_MEDIA}>
+                  <MedicalHero3DStage />
+                </Suspense>
+              </ErrorBoundary>
             </div>
           </div>
         </section>
@@ -579,7 +586,7 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
               </div>
             </ScrollReveal>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
               {saasPlans.map((plan, idx) => {
                 const isFeatured = Boolean(plan.recommended);
                 const price = pricingCycle === 'ANNUAL' ? plan.annual_inr : plan.monthly_inr;
@@ -627,8 +634,8 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
                         onClick={() => onEnterApp()}
                         className="w-full"
                       >
-                        <span>Start 14-Day Trial &amp; Pay via UPI</span>
-                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                        <span>Start 14-Day Trial</span>
+                        <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                       </Button>
                     </Card>
                   </ScrollReveal>

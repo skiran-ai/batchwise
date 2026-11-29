@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://batchwise.yourdomain.com/</loc>
+    <loc>https://batchwise-three.vercel.app/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://batchwise.yourdomain.com/login</loc>
+    <loc>https://batchwise-three.vercel.app/login</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://batchwise.yourdomain.com/privacy</loc>
+    <loc>https://batchwise-three.vercel.app/privacy</loc>
     <changefreq>yearly</changefreq>
     <priority>0.4</priority>
   </url>
   <url>
-    <loc>https://batchwise.yourdomain.com/terms</loc>
+    <loc>https://batchwise-three.vercel.app/terms</loc>
     <changefreq>yearly</changefreq>
     <priority>0.4</priority>
   </url>

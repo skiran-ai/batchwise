@@ -234,50 +234,66 @@ export default function MedicalHero3DStage({ className = '' }) {
 
     let dead = false;
     let raf = 0;
+    let readyRaf = 0;
     let visible = true;
+    const disposables = { geometries: [], materials: [] };
+    let envTarget;
+    let scene;
+    let camera;
+    let pivot;
+    let spin;
+    let assembly;
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor(0x000000, 0);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    try {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+
+      scene = new THREE.Scene();
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const room = new RoomEnvironment();
+      envTarget = pmrem.fromScene(room, 0.04);
+      scene.environment = envTarget.texture;
+      room.dispose?.();
+      pmrem.dispose();
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
+      keyLight.position.set(3, 4.5, 5);
+      const fillLight = new THREE.DirectionalLight(0x14b8a6, 0.9);
+      fillLight.position.set(-4, -2, 3);
+      const rimLight = new THREE.DirectionalLight(0x10b981, 1.0);
+      rimLight.position.set(0, 4, -3.5);
+      scene.add(keyLight, fillLight, rimLight);
+
+      camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+      camera.position.set(0, 0, 6.2);
+
+      // Rig: pivot (intro turn + idle sway) > spin (user drag + inertia) > holder (scale)
+      pivot = new THREE.Group();
+      spin = new THREE.Group();
+      const holder = new THREE.Group();
+      spin.add(holder);
+      pivot.add(spin);
+      scene.add(pivot);
+
+      assembly = buildMedicalAssembly(disposables);
+      holder.add(assembly.rootGroup);
+    } catch {
+      disposables.geometries.forEach((g) => g.dispose?.());
+      disposables.materials.forEach((m) => m.dispose?.());
+      envTarget?.dispose?.();
+      renderer.dispose?.();
+      const errRaf = window.requestAnimationFrame(() => setStatus('fallback'));
+      return () => window.cancelAnimationFrame(errRaf);
+    }
 
     const onContextLost = (e) => {
       e.preventDefault();
       if (!dead) setStatus('fallback');
     };
     canvas.addEventListener('webglcontextlost', onContextLost);
-
-    const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const room = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(room, 0.04);
-    scene.environment = envTarget.texture;
-    room.dispose?.();
-    pmrem.dispose();
-
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
-    keyLight.position.set(3, 4.5, 5);
-    const fillLight = new THREE.DirectionalLight(0x14b8a6, 0.9);
-    fillLight.position.set(-4, -2, 3);
-    const rimLight = new THREE.DirectionalLight(0x10b981, 1.0);
-    rimLight.position.set(0, 4, -3.5);
-    scene.add(keyLight, fillLight, rimLight);
-
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-    camera.position.set(0, 0, 6.2);
-
-    // Rig: pivot (intro turn + idle sway) > spin (user drag + inertia) > holder (scale)
-    const pivot = new THREE.Group();
-    const spin = new THREE.Group();
-    const holder = new THREE.Group();
-    spin.add(holder);
-    pivot.add(spin);
-    scene.add(pivot);
-
-    const disposables = { geometries: [], materials: [] };
-    const assembly = buildMedicalAssembly(disposables);
-    holder.add(assembly.rootGroup);
 
     const reduceMedia = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let vx = 0;
@@ -462,33 +478,52 @@ export default function MedicalHero3DStage({ className = '' }) {
     stage.addEventListener('pointercancel', onPointerRelease);
     stage.addEventListener('keydown', onKeyDown);
 
-    const ro = new ResizeObserver(layout);
-    ro.observe(stage);
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(layout)
+        : null;
+    if (ro) {
+      ro.observe(stage);
+    } else {
+      window.addEventListener('resize', layout);
+    }
 
-    const io = new IntersectionObserver(([entry]) => {
-      visible = Boolean(entry?.isIntersecting);
-      if (visible) wake();
-    });
-    io.observe(root);
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(([entry]) => {
+            visible = Boolean(entry?.isIntersecting);
+            if (visible) wake();
+          })
+        : null;
+    if (io) {
+      io.observe(root);
+    }
 
     const onReduceChange = () => wake();
     reduceMedia?.addEventListener?.('change', onReduceChange);
 
-    layout();
-    renderer.render(scene, camera);
-    const readyRaf = window.requestAnimationFrame(() => {
-      if (!dead) {
-        setStatus('ready');
-        wake();
-      }
-    });
+    try {
+      layout();
+      renderer.render(scene, camera);
+      readyRaf = window.requestAnimationFrame(() => {
+        if (!dead) {
+          setStatus('ready');
+          wake();
+        }
+      });
+    } catch {
+      readyRaf = window.requestAnimationFrame(() => {
+        if (!dead) setStatus('fallback');
+      });
+    }
 
     return () => {
       dead = true;
       window.cancelAnimationFrame(readyRaf);
       window.cancelAnimationFrame(raf);
-      ro.disconnect();
-      io.disconnect();
+      ro?.disconnect();
+      if (!ro) window.removeEventListener('resize', layout);
+      io?.disconnect();
       reduceMedia?.removeEventListener?.('change', onReduceChange);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       stage.removeEventListener('pointerdown', onPointerDown);
@@ -497,10 +532,10 @@ export default function MedicalHero3DStage({ className = '' }) {
       stage.removeEventListener('pointercancel', onPointerRelease);
       stage.removeEventListener('keydown', onKeyDown);
 
-      disposables.geometries.forEach((g) => g.dispose());
-      disposables.materials.forEach((m) => m.dispose());
-      envTarget.dispose();
-      renderer.dispose();
+      disposables.geometries.forEach((g) => g.dispose?.());
+      disposables.materials.forEach((m) => m.dispose?.());
+      envTarget?.dispose?.();
+      renderer.dispose?.();
     };
   }, []);
 
@@ -552,9 +587,7 @@ export default function MedicalHero3DStage({ className = '' }) {
         {!isFallback && (
           <canvas
             ref={canvasRef}
-            className={`block w-full h-full transition-opacity duration-300 ${
-              isReady ? 'opacity-100' : 'opacity-0'
-            }`}
+            className="block w-full h-full"
           />
         )}
 

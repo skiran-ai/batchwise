@@ -113,11 +113,12 @@ export default function ClinicalShaderBackdrop({ className = '' }) {
 
     let gl;
     try {
-      gl = canvas.getContext('webgl', {
+      const opts = {
         antialias: false,
         alpha: false,
         powerPreference: 'low-power',
-      });
+      };
+      gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts);
     } catch {
       gl = null;
     }
@@ -226,17 +227,31 @@ export default function ClinicalShaderBackdrop({ className = '' }) {
       ty = Math.min(1, Math.max(0, 1 - (e.clientY - rect.top) / rect.height));
     };
 
-    const ro = new ResizeObserver(() => {
+    const handleResize = () => {
       resize();
       if (reduceMotion) drawFrame(12000);
-    });
-    ro.observe(canvas);
+    };
 
-    const io = new IntersectionObserver(([entry]) => {
-      visible = Boolean(entry?.isIntersecting);
-      if (visible) wake();
-    });
-    io.observe(canvas);
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(handleResize)
+        : null;
+    if (ro) {
+      ro.observe(canvas);
+    } else {
+      window.addEventListener('resize', handleResize);
+    }
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(([entry]) => {
+            visible = Boolean(entry?.isIntersecting);
+            if (visible) wake();
+          })
+        : null;
+    if (io) {
+      io.observe(canvas);
+    }
 
     resize();
     if (reduceMotion) {
@@ -250,8 +265,9 @@ export default function ClinicalShaderBackdrop({ className = '' }) {
     return () => {
       disposed = true;
       if (rafId) window.cancelAnimationFrame(rafId);
-      ro.disconnect();
-      io.disconnect();
+      ro?.disconnect();
+      if (!ro) window.removeEventListener('resize', handleResize);
+      io?.disconnect();
       window.removeEventListener('pointermove', onPointerMove);
       gl.deleteBuffer(buffer);
       gl.deleteShader(vert);

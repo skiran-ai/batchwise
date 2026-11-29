@@ -36,6 +36,24 @@ const KNOWN_PUBLIC_PATHS = new Set([
   '/reset-password',
 ]);
 
+const ROUTE_ALIASES = {
+  '/index.html': '/',
+  '/home': '/',
+  '/pricing': '/',
+  '/signin': '/login',
+  '/sign-in': '/login',
+  '/portal': '/login',
+  '/app': '/login',
+  '/signup': '/register',
+  '/sign-up': '/register',
+};
+
+function normalizePathname(rawPath) {
+  const lowered = (rawPath || '/').trim().toLowerCase();
+  const trimmed = lowered.length > 1 ? lowered.replace(/\/+$/, '') : lowered;
+  return ROUTE_ALIASES[trimmed] || trimmed || '/';
+}
+
 const ROUTE_META = {
   '/': {
     title: 'Batchwise — Precision Pharmacy ERP & FEFO POS',
@@ -73,7 +91,7 @@ const ROUTE_META = {
 };
 
 export default function App() {
-  const [pathname, setPathname] = useState(() => window.location.pathname || '/');
+  const [pathname, setPathname] = useState(() => normalizePathname(window.location.pathname));
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem('batchwise_user');
@@ -120,18 +138,31 @@ export default function App() {
   }, []);
 
   const navigatePath = useCallback((nextPath) => {
-    if (window.location.pathname !== nextPath) {
-      window.history.pushState({}, '', nextPath);
+    const normalized = normalizePathname(nextPath);
+    if (normalizePathname(window.location.pathname) !== normalized) {
+      window.history.pushState({}, '', normalized);
     }
-    setPathname(nextPath);
+    setPathname(normalized);
     window.scrollTo(0, 0);
   }, []);
 
   useEffect(() => {
-    const onPopState = () => setPathname(window.location.pathname || '/');
+    const onPopState = () => setPathname(normalizePathname(window.location.pathname));
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    // Support pasted links to /pricing or /#pricing smoothly across devices
+    const rawLower = (window.location.pathname || '/').toLowerCase().replace(/\/+$/, '');
+    const targetHash = rawLower === '/pricing' ? 'pricing' : window.location.hash.replace(/^#/, '');
+    if (targetHash && !user) {
+      const targetEl = document.getElementById(targetHash);
+      if (targetEl) {
+        targetEl.scrollIntoView();
+      }
+    }
+  }, [pathname, user]);
 
   useEffect(() => {
     const isUnknown = !user && !KNOWN_PUBLIC_PATHS.has(pathname);

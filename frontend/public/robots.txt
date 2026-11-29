@@ -8,4 +8,4 @@ Disallow: /api/
 Disallow: /verify-email
 Disallow: /reset-password
 
-Sitemap: https://batchwise.yourdomain.com/sitemap.xml
+Sitemap: https://batchwise-three.vercel.app/sitemap.xml

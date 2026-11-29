@@ -2,14 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="format-detection" content="telephone=no" />
 
     <!-- #1 Favicon Set (16, 32, 180 apple-touch, 512 manifest) -->
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#10b981" />
+    <link rel="canonical" href="https://batchwise-three.vercel.app/" />
+    <meta name="theme-color" content="#047857" />
 
     <!-- #2 Meta Title (<60 chars) & Description (<155 chars) -->
     <title>Batchwise — Precision Pharmacy ERP &amp; FEFO POS</title>
@@ -18,23 +24,27 @@
       content="Multi-tenant pharmacy ERP with automated FEFO batch dispensing, AI supplier invoice audits, and direct store UPI/Card settlement."
     />
 
-    <!-- #3 Open Graph & Twitter Card (1200x630) -->
+    <!-- #3 Open Graph & Twitter Card (Absolute URLs required by WhatsApp, Telegram, Slack, iMessage, X) -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Batchwise" />
+    <meta property="og:url" content="https://batchwise-three.vercel.app/" />
     <meta property="og:title" content="Batchwise — The Pharmacy ERP That Knows Every Batch" />
     <meta
       property="og:description"
       content="Eliminate expired stock waste with automated FEFO dispensing, AI bill ingestion, and direct bank settlement."
     />
-    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image" content="https://batchwise-three.vercel.app/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Batchwise Precision Pharmacy ERP & FEFO POS" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Batchwise — Precision Pharmacy ERP" />
     <meta
       name="twitter:description"
       content="Automated FEFO dispensing, AI invoice margin audits, and multi-currency pharmacy POS."
     />
-    <meta name="twitter:image" content="/og-image.png" />
+    <meta name="twitter:image" content="https://batchwise-three.vercel.app/og-image.png" />
 
     <!-- Google Fonts Preconnect & Poppins + JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -45,7 +55,19 @@
     />
   </head>
   <body class="bg-canvas text-ink antialiased selection:bg-brand selection:text-white">
-    <div id="root"></div>
+    <div id="root">
+      <noscript>
+        <div style="font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:48px auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;background:#ffffff;color:#0f172a;">
+          <h1 style="margin:0 0 12px;font-size:24px;">Batchwise — Precision Pharmacy ERP &amp; FEFO POS</h1>
+          <p style="margin:0 0 12px;color:#475569;line-height:1.6;">
+            Multi-tenant pharmacy ERP with automated First-Expiry-First-Out (FEFO) batch dispensing, AI supplier invoice ingestion, and direct UPI / Card checkout.
+          </p>
+          <p style="margin:0;color:#047857;font-weight:600;">
+            Please enable JavaScript in your browser or use a modern Chrome, Safari, Edge, Firefox, or TV browser to launch Batchwise.
+          </p>
+        </div>
+      </noscript>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -60,6 +60,7 @@
   html {
     scroll-behavior: smooth;
     background-color: var(--color-canvas);
+    overflow-x: hidden;
     overflow-x: clip;
   }
 
@@ -67,6 +68,7 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
     overflow-x: clip;
     background-color: var(--color-canvas);
     color: var(--color-ink);
@@ -179,9 +181,17 @@
   transform: scale(0.95);
 }
 
-.scroll-reveal.is-visible {
+.scroll-reveal.is-visible,
+.scroll-reveal:focus-within {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
+}
+
+@media (min-width: 1024px) {
+  .hero-viewport-height {
+    min-height: calc(100vh - 76px);
+    min-height: calc(100dvh - 76px);
+  }
 }
 
 /* Respect user reduced-motion preferences */
