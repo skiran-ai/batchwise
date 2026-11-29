@@ -6,7 +6,7 @@ Configured for both local development and containerized production via .env.
 import importlib.util
 import os
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
@@ -98,6 +98,10 @@ WSGI_APPLICATION = 'config.wsgi.application'
 _database_url = os.environ.get('DATABASE_URL', '').strip()
 if _database_url:
     _parsed_db = urlparse(_database_url)
+    _db_query = parse_qs(_parsed_db.query)
+    _db_options = {}
+    if 'sslmode' in _db_query and _db_query['sslmode']:
+        _db_options['sslmode'] = _db_query['sslmode'][0]
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
@@ -107,6 +111,7 @@ if _database_url:
             'HOST': _parsed_db.hostname or 'localhost',
             'PORT': str(_parsed_db.port or 5432),
             'CONN_MAX_AGE': 60,
+            **({'OPTIONS': _db_options} if _db_options else {}),
         }
     }
 else:
