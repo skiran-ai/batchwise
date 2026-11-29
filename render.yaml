@@ -30,9 +30,9 @@ services:
       - key: DJANGO_CSRF_TRUSTED_ORIGINS
         value: "https://your-project.vercel.app"
       - key: FRONTEND_URL
-        value: "https://your-project.vercel.app"
+        sync: false
       - key: BACKEND_PUBLIC_URL
-        value: "https://batchwise-api.onrender.com"
+        sync: false
       - key: DJANGO_REQUIRE_EMAIL_VERIFICATION
         value: "False"
       - key: DJANGO_EMAIL_BACKEND

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import api from '../api';
 import { captureException } from '../utils/telemetry';
 import { extractApiError } from '../utils/apiError';
@@ -22,6 +22,8 @@ import {
   Globe,
   KeyRound,
   MessageSquare,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 const COUNTRY_OPTIONS = [
@@ -37,6 +39,12 @@ const PROVIDER_LABELS = {
   google: 'Google',
   facebook: 'Facebook',
   twitter: 'X (Twitter)',
+};
+
+const OAUTH_ENV_KEYS = {
+  google: ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET'],
+  facebook: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
+  twitter: ['TWITTER_OAUTH_CLIENT_ID', 'TWITTER_OAUTH_CLIENT_SECRET'],
 };
 
 function getInitialOAuthError(params) {
@@ -68,6 +76,10 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
 
   const [mode, setMode] = useState(initialMode);
   const [authMethod, setAuthMethod] = useState('credentials'); // 'credentials' | 'phone'
+  const [phoneSubMode, setPhoneSubMode] = useState('auto'); // 'auto' | 'otp' | 'password'
+  const [providerStatus, setProviderStatus] = useState(null);
+  const [oauthSetupGuide, setOauthSetupGuide] = useState(null);
+  const [copiedUri, setCopiedUri] = useState(false);
   const [storeName, setStoreName] = useState('');
   const [countryCode, setCountryCode] = useState('IN');
   const [username, setUsername] = useState('');
@@ -90,10 +102,29 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
   const [infoMsg, setInfoMsg] = useState('');
   const [needsVerify, setNeedsVerify] = useState(false);
   const [fieldTouched, setFieldTouched] = useState({});
+  const verifiedTokenRef = useRef('');
+  const redeemedOAuthRef = useRef('');
 
   const markTouched = (field) => {
     setFieldTouched((prev) => ({ ...prev, [field]: true }));
   };
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/accounts/oauth/providers/')
+      .then((res) => {
+        if (active && res.data) {
+          setProviderStatus(res.data);
+        }
+      })
+      .catch(() => {
+        // Non-blocking capability probe
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (otpCooldown <= 0) return undefined;
@@ -104,6 +135,10 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
   // Complete email verification link if arriving on /verify-email
   useEffect(() => {
     if (mode !== 'verify-email' || !urlParams.uid || !urlParams.token) return undefined;
+    const tokenKey = `${urlParams.uid}:${urlParams.token}`;
+    if (verifiedTokenRef.current === tokenKey) return undefined;
+    verifiedTokenRef.current = tokenKey;
+
     let cancelled = false;
     api
       .post('/accounts/verify-email/', { uid: urlParams.uid, token: urlParams.token })
@@ -135,6 +170,8 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
       return undefined;
     }
     if (!urlParams.oauthCode) return undefined;
+    if (redeemedOAuthRef.current === urlParams.oauthCode) return undefined;
+    redeemedOAuthRef.current = urlParams.oauthCode;
 
     let cancelled = false;
     window.history.replaceState({}, '', '/login');
@@ -230,7 +267,23 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
 
   const isRegister = mode === 'register';
   const showMethodToggle = mode === 'login' || mode === 'register';
-  const isPhoneOtpFlow = showMethodToggle && authMethod === 'phone';
+  const isPhoneTab = showMethodToggle && authMethod === 'phone';
+  const otpAvailable = Boolean(
+    providerStatus?.phone_otp?.sms_configured || providerStatus?.phone_otp?.console_dev
+  );
+  const effectivePhoneMode =
+    phoneSubMode === 'otp'
+      ? 'otp'
+      : phoneSubMode === 'password'
+      ? 'password'
+      : otpAvailable
+      ? 'otp'
+      : 'password';
+  const isPhoneOtpFlow = isPhoneTab && effectivePhoneMode === 'otp';
+  const isPhonePasswordFlow = isPhoneTab && effectivePhoneMode === 'password';
+  const showPasswordFields =
+    mode === 'reset-password' ||
+    ((mode === 'login' || mode === 'register') && !isPhoneOtpFlow);
   const selectedCountry = COUNTRY_OPTIONS.find((c) => c.code === countryCode) || COUNTRY_OPTIONS[0];
 
   const isFormValid = useMemo(() => {
@@ -241,12 +294,22 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
       if (!phoneFormatOk) return false;
       return otpSent ? otpValid : true;
     }
+    if (isPhonePasswordFlow) {
+      if (!phoneFormatOk) return false;
+      if (isRegister) {
+        return storeNameValid && passwordCriteria.isValid && passwordsMatch;
+      }
+      return password.length > 0;
+    }
     if (mode === 'login') return username.trim().length > 0 && password.length > 0;
     if (mode === 'register') {
+      const hasContact = email.trim().length > 0 || phone.trim().length > 0;
+      const emailOk = email.trim() ? emailValid : true;
       return (
         storeNameValid &&
         usernameValid &&
-        emailValid &&
+        hasContact &&
+        emailOk &&
         passwordCriteria.isValid &&
         passwordsMatch &&
         optionalPhoneValid
@@ -255,10 +318,13 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
     return true;
   }, [
     mode,
+    email,
+    phone,
     emailValid,
     passwordCriteria.isValid,
     passwordsMatch,
     isPhoneOtpFlow,
+    isPhonePasswordFlow,
     isRegister,
     storeNameValid,
     phoneFormatOk,
@@ -274,6 +340,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
     setErrorMsg('');
     setInfoMsg('');
     setNeedsVerify(false);
+    setOauthSetupGuide(null);
   };
 
   const handleSwitchMode = (nextMode) => {
@@ -331,14 +398,41 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
       setInfoMsg(res.data.message);
     } catch (err) {
       captureException(err, { scope: 'auth_phone_send_otp' });
-      setErrorMsg(extractApiError(err, 'Could not send phone verification code.'));
+      if (err.response?.data?.code === 'SMS_NOT_CONFIGURED') {
+        setPhoneSubMode('password');
+        setInfoMsg('Live SMS OTP requires Twilio keys on Render. Switched to Phone Number + Password.');
+      } else {
+        setErrorMsg(extractApiError(err, 'Could not send phone verification code.'));
+      }
     } finally {
       setLoading(false);
     }
   };
 
+  const handleCopyCallbackUri = async (uri) => {
+    if (!uri) return;
+    try {
+      await navigator.clipboard.writeText(uri);
+      setCopiedUri(true);
+      setTimeout(() => setCopiedUri(false), 1800);
+    } catch {
+      setCopiedUri(false);
+    }
+  };
+
   const handleSocialAuth = async (provider) => {
     resetAuthMessages();
+    const meta = providerStatus?.social?.[provider];
+    if (meta && meta.configured === false) {
+      setOauthSetupGuide({
+        provider,
+        label: PROVIDER_LABELS[provider] || provider,
+        callbackUri: meta.callback_uri,
+        envKeys: OAUTH_ENV_KEYS[provider] || [],
+      });
+      return;
+    }
+
     setBusyProvider(provider);
     try {
       const res = await api.post(`/accounts/oauth/${provider}/start/`, {
@@ -351,12 +445,22 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
       }
     } catch (err) {
       captureException(err, { scope: `auth_oauth_${provider}` });
-      setErrorMsg(
-        extractApiError(
-          err,
-          `Could not initiate ${PROVIDER_LABELS[provider] || provider} authentication.`
-        )
-      );
+      const data = err.response?.data;
+      if (data?.code === 'PROVIDER_NOT_CONFIGURED') {
+        setOauthSetupGuide({
+          provider,
+          label: PROVIDER_LABELS[provider] || provider,
+          callbackUri: data.callback_uri || meta?.callback_uri || '',
+          envKeys: data.required_env || OAUTH_ENV_KEYS[provider] || [],
+        });
+      } else {
+        setErrorMsg(
+          extractApiError(
+            err,
+            `Could not initiate ${PROVIDER_LABELS[provider] || provider} authentication.`
+          )
+        );
+      }
       setBusyProvider('');
     }
   };
@@ -386,7 +490,48 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
         onLoginSuccess(res.data.user, res.data.token, Boolean(res.data.is_new_workspace));
       } catch (err) {
         captureException(err, { scope: 'auth_phone_verify_otp' });
-        setErrorMsg(extractApiError(err, 'Unable to verify phone code.'));
+        if (err.response?.data?.code === 'SMS_NOT_CONFIGURED') {
+          setPhoneSubMode('password');
+          setInfoMsg('SMS OTP requires Twilio keys on the server. Switched to Phone Number + Password.');
+        } else {
+          setErrorMsg(extractApiError(err, 'Unable to verify phone code.'));
+        }
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (isPhonePasswordFlow) {
+      if (!phoneFormatOk) {
+        setErrorMsg('Enter a valid phone number (7 to 15 digits).');
+        return;
+      }
+      if (isRegister && (!storeNameValid || !passwordCriteria.has12Chars || !passwordsMatch)) {
+        setErrorMsg('Enter your Pharmacy Name and matching 12+ character password.');
+        return;
+      }
+      setLoading(true);
+      try {
+        if (isRegister) {
+          const regRes = await api.post('/accounts/register/', {
+            store_name: storeName.trim(),
+            country_code: countryCode,
+            phone_number: phone.trim(),
+            password,
+          });
+          onLoginSuccess(regRes.data.user || regRes.data, regRes.data.token, true);
+        } else {
+          const loginRes = await api.post('/accounts/login/', {
+            identifier: phone.trim(),
+            country_code: countryCode,
+            password,
+          });
+          onLoginSuccess(loginRes.data.user, loginRes.data.token, false);
+        }
+      } catch (err) {
+        captureException(err, { scope: `auth_phone_password_${mode}` });
+        setErrorMsg(extractApiError(err, 'Could not authenticate with this phone number and password.'));
       } finally {
         setLoading(false);
       }
@@ -394,10 +539,13 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
     }
 
     if (mode === 'register') {
+      const hasContact = email.trim().length > 0 || phone.trim().length > 0;
+      const emailOk = email.trim() ? emailValid : true;
       if (
         !storeNameValid ||
         !usernameValid ||
-        !emailValid ||
+        !hasContact ||
+        !emailOk ||
         !passwordCriteria.has12Chars ||
         !passwordsMatch ||
         !optionalPhoneValid
@@ -617,10 +765,10 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={!isPhoneOtpFlow}
+                    aria-selected={!isPhoneTab}
                     onClick={() => handleSwitchMethod('credentials')}
                     className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-[background-color,color,box-shadow] duration-150 cursor-pointer ${
-                      !isPhoneOtpFlow
+                      !isPhoneTab
                         ? 'bg-surface text-ink shadow-2xs'
                         : 'text-ink-muted hover:text-ink'
                     }`}
@@ -631,17 +779,68 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={isPhoneOtpFlow}
+                    aria-selected={isPhoneTab}
                     onClick={() => handleSwitchMethod('phone')}
                     className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-[background-color,color,box-shadow] duration-150 cursor-pointer ${
-                      isPhoneOtpFlow
+                      isPhoneTab
                         ? 'bg-surface text-ink shadow-2xs'
                         : 'text-ink-muted hover:text-ink'
                     }`}
                   >
                     <Phone className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                    <span>Phone Number (OTP)</span>
+                    <span>Phone Number</span>
                   </button>
+                </div>
+              )}
+
+              {oauthSetupGuide && (
+                <div
+                  role="status"
+                  className="p-3.5 my-3 bg-amber-50 border border-amber-200 text-amber-950 rounded-2xl text-xs space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-bold">
+                      {oauthSetupGuide.label} OAuth requires App Keys on the Server
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOauthSetupGuide(null)}
+                      className="text-[11px] font-bold text-amber-900 hover:underline cursor-pointer shrink-0"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-amber-900">
+                    Add{' '}
+                    <span className="font-mono font-bold">
+                      {oauthSetupGuide.envKeys.join(' & ')}
+                    </span>{' '}
+                    in Render Dashboard -&gt; Environment, and register this Authorized Redirect URI in your {oauthSetupGuide.label} Developer App:
+                  </p>
+                  {oauthSetupGuide.callbackUri && (
+                    <div className="flex items-center gap-2 p-2 rounded-xl bg-surface border border-amber-200">
+                      <code className="text-[10px] font-mono text-ink truncate flex-1">
+                        {oauthSetupGuide.callbackUri}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyCallbackUri(oauthSetupGuide.callbackUri)}
+                        className="px-2.5 py-1 rounded-lg bg-surface-subtle hover:bg-surface-muted border border-border text-ink font-bold text-[10px] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        {copiedUri ? (
+                          <>
+                            <Check className="w-3 h-3 text-brand" aria-hidden="true" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                            <span>Copy URI</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -739,8 +938,32 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                     </div>
                   )}
 
-                  {isPhoneOtpFlow ? (
+                  {isPhoneTab ? (
                     <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-subtle border border-border text-[11px]">
+                        <span className="font-semibold text-ink-muted">
+                          {isPhoneOtpFlow
+                            ? otpAvailable
+                              ? 'Mode: 6-Digit SMS Verification Code'
+                              : 'Mode: SMS Verification (Requires Twilio keys)'
+                            : 'Mode: Direct Phone Number + Password'}
+                        </span>
+                        {otpAvailable && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhoneSubMode(isPhoneOtpFlow ? 'password' : 'otp');
+                              setOtpSent(false);
+                              setOtpCode('');
+                              resetAuthMessages();
+                            }}
+                            className="font-bold text-brand hover:underline cursor-pointer"
+                          >
+                            {isPhoneOtpFlow ? 'Use Password Instead' : 'Use SMS OTP Instead'}
+                          </button>
+                        )}
+                      </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         {!isRegister && (
                           <div>
@@ -750,7 +973,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                             <select
                               id="auth-otp-country"
                               value={countryCode}
-                              disabled={otpSent}
+                              disabled={isPhoneOtpFlow && otpSent}
                               onChange={(e) => setCountryCode(e.target.value)}
                               className={`${INPUT_FIELD_CLASS} font-semibold`}
                             >
@@ -781,7 +1004,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                               id="auth-otp-phone"
                               type="tel"
                               required
-                              disabled={otpSent}
+                              disabled={isPhoneOtpFlow && otpSent}
                               autoComplete="tel"
                               value={phone}
                               onBlur={() => markTouched('phone')}
@@ -793,7 +1016,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                         </div>
                       </div>
 
-                      {otpSent && (
+                      {isPhoneOtpFlow && otpSent && (
                         <div className="p-3.5 rounded-2xl bg-surface-subtle border border-border space-y-2.5 animate-rise">
                           <div className="flex items-center justify-between gap-2">
                             <label
@@ -896,9 +1119,9 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <label htmlFor="auth-email" className="text-[11px] font-bold text-ink-muted">
-                                Work Email <span className="text-danger">*</span>
+                                Work Email {(!isRegister || !phone.trim()) && <span className="text-danger">*</span>}
                               </label>
-                              {fieldTouched.email && (
+                              {fieldTouched.email && email.trim() && (
                                 <span className={`text-[10px] font-semibold ${emailValid ? 'text-brand' : 'text-danger'}`}>
                                   {emailValid ? 'Valid' : 'Invalid email'}
                                 </span>
@@ -912,7 +1135,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                               <input
                                 id="auth-email"
                                 type="email"
-                                required
+                                required={!isRegister || !phone.trim()}
                                 autoComplete="email"
                                 value={email}
                                 onBlur={() => markTouched('email')}
@@ -959,178 +1182,178 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                           )}
                         </div>
                       )}
+                    </>
+                  )}
 
-                      {(mode === 'login' || mode === 'register' || mode === 'reset-password') && (
-                        <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <label htmlFor="auth-password" className="text-[11px] font-bold text-ink-muted">
-                              {mode === 'reset-password' ? 'New Password' : 'Password'}{' '}
-                              <span className="text-danger">*</span>
-                            </label>
-                            {(isRegister || mode === 'reset-password') && (
-                              <span className={`text-[10px] font-bold ${passwordCriteria.strengthTextColor}`}>
-                                {passwordCriteria.strengthLabel}
-                              </span>
-                            )}
-                          </div>
-                          <div className="relative">
-                            <Lock
-                              className="w-4 h-4 text-ink-subtle absolute left-3 top-3.5 pointer-events-none"
-                              aria-hidden="true"
-                            />
-                            <input
-                              id="auth-password"
-                              type={showPassword ? 'text' : 'password'}
-                              required
-                              autoComplete={
-                                isRegister || mode === 'reset-password' ? 'new-password' : 'current-password'
-                              }
-                              value={password}
-                              onBlur={() => markTouched('password')}
-                              onChange={(e) => setPassword(e.target.value)}
-                              placeholder={isRegister || mode === 'reset-password' ? 'Min 12 characters' : '••••••••'}
-                              className={`${INPUT_FIELD_CLASS} pl-9 pr-20 sm:pr-24`}
-                            />
-                            <div className="absolute right-1.5 top-1 flex items-center gap-1">
-                              {(isRegister || mode === 'reset-password') && (
-                                <span
-                                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold ${
-                                    passwordCriteria.has12Chars
-                                      ? 'bg-surface-tint text-brand'
-                                      : 'bg-surface-muted text-ink-muted'
-                                  }`}
-                                >
-                                  {password.length}/12
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                onClick={() => setShowPassword(!showPassword)}
-                                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-muted hover:text-ink transition-colors cursor-pointer"
-                              >
-                                {showPassword ? (
-                                  <EyeOff className="w-4 h-4" aria-hidden="true" />
-                                ) : (
-                                  <Eye className="w-4 h-4" aria-hidden="true" />
-                                )}
-                              </button>
-                            </div>
-                          </div>
-
+                  {showPasswordFields && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="auth-password" className="text-[11px] font-bold text-ink-muted">
+                          {mode === 'reset-password' ? 'New Password' : 'Password'}{' '}
+                          <span className="text-danger">*</span>
+                        </label>
+                        {(isRegister || mode === 'reset-password') && (
+                          <span className={`text-[10px] font-bold ${passwordCriteria.strengthTextColor}`}>
+                            {passwordCriteria.strengthLabel}
+                          </span>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <Lock
+                          className="w-4 h-4 text-ink-subtle absolute left-3 top-3.5 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          id="auth-password"
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete={
+                            isRegister || mode === 'reset-password' ? 'new-password' : 'current-password'
+                          }
+                          value={password}
+                          onBlur={() => markTouched('password')}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder={isRegister || mode === 'reset-password' ? 'Min 12 characters' : '••••••••'}
+                          className={`${INPUT_FIELD_CLASS} pl-9 pr-20 sm:pr-24`}
+                        />
+                        <div className="absolute right-1.5 top-1 flex items-center gap-1">
                           {(isRegister || mode === 'reset-password') && (
-                            <div className="mt-2 space-y-1.5 bg-surface-subtle p-2.5 rounded-xl border border-border">
-                              <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full transition-[width,background-color] duration-300 ${passwordCriteria.strengthColor}`}
-                                  style={{ width: `${Math.min(100, (password.length / 12) * 100)}%` }}
-                                />
-                              </div>
-                              <div className="grid grid-cols-2 gap-1 text-[10px]">
-                                <div
-                                  className={`flex items-center gap-1 ${
-                                    passwordCriteria.has12Chars ? 'text-brand font-bold' : 'text-ink-muted'
-                                  }`}
-                                >
-                                  {passwordCriteria.has12Chars ? (
-                                    <CheckCircle2 className="w-3 h-3 text-brand" aria-hidden="true" />
-                                  ) : (
-                                    <span aria-hidden="true" className="w-3 text-center">
-                                      ○
-                                    </span>
-                                  )}
-                                  <span>At least 12 characters</span>
-                                </div>
-                                <div
-                                  className={`flex items-center gap-1 ${
-                                    passwordCriteria.hasNumberOrSymbol ? 'text-brand font-bold' : 'text-ink-muted'
-                                  }`}
-                                >
-                                  {passwordCriteria.hasNumberOrSymbol ? (
-                                    <CheckCircle2 className="w-3 h-3 text-brand" aria-hidden="true" />
-                                  ) : (
-                                    <span aria-hidden="true" className="w-3 text-center">
-                                      ○
-                                    </span>
-                                  )}
-                                  <span>Number or symbol</span>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {(isRegister || mode === 'reset-password') && (
-                        <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <label htmlFor="auth-confirm-password" className="text-[11px] font-bold text-ink-muted">
-                              Confirm Password <span className="text-danger">*</span>
-                            </label>
-                            {confirmPassword && (
-                              <span className={`text-[10px] font-semibold ${passwordsMatch ? 'text-brand' : 'text-danger'}`}>
-                                {passwordsMatch ? 'Passwords match' : 'Passwords do not match'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="relative">
-                            <Lock
-                              className="w-4 h-4 text-ink-subtle absolute left-3 top-3.5 pointer-events-none"
-                              aria-hidden="true"
-                            />
-                            <input
-                              id="auth-confirm-password"
-                              type={showPassword ? 'text' : 'password'}
-                              required
-                              autoComplete="new-password"
-                              value={confirmPassword}
-                              onBlur={() => markTouched('confirmPassword')}
-                              onChange={(e) => setConfirmPassword(e.target.value)}
-                              placeholder="Re-enter password"
-                              className={`${INPUT_FIELD_CLASS} pl-9 pr-9`}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {mode === 'login' && (
-                        <div className="flex items-center justify-between pt-1">
-                          <div className="flex items-center gap-2 py-1">
-                            <button
-                              type="button"
-                              role="switch"
-                              id="auth-keep-signed-in"
-                              aria-checked={keepSignedIn}
-                              onClick={() => setKeepSignedIn(!keepSignedIn)}
-                              className={`w-9 h-5 rounded-full transition-colors relative flex items-center cursor-pointer ${
-                                keepSignedIn ? 'bg-brand' : 'bg-slate-300'
+                            <span
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold ${
+                                passwordCriteria.has12Chars
+                                  ? 'bg-surface-tint text-brand'
+                                  : 'bg-surface-muted text-ink-muted'
                               }`}
                             >
-                              <span
-                                className={`w-3.5 h-3.5 bg-white rounded-full transition-transform ml-0.5 shadow-sm ${
-                                  keepSignedIn ? 'translate-x-4' : 'translate-x-0'
-                                }`}
-                              />
-                            </button>
-                            <label
-                              htmlFor="auth-keep-signed-in"
-                              className="text-[11px] text-ink-muted select-none cursor-pointer"
-                            >
-                              Keep me signed in
-                            </label>
-                          </div>
-
+                              {password.length}/12
+                            </span>
+                          )}
                           <button
                             type="button"
-                            onClick={() => handleSwitchMode('forgot')}
-                            className="text-[11px] font-bold text-brand hover:underline min-h-[44px] px-1 inline-flex items-center gap-1 cursor-pointer"
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-muted hover:text-ink transition-colors cursor-pointer"
                           >
-                            <KeyRound className="w-3 h-3" aria-hidden="true" />
-                            <span>Forgot password?</span>
+                            {showPassword ? (
+                              <EyeOff className="w-4 h-4" aria-hidden="true" />
+                            ) : (
+                              <Eye className="w-4 h-4" aria-hidden="true" />
+                            )}
                           </button>
                         </div>
+                      </div>
+
+                      {(isRegister || mode === 'reset-password') && (
+                        <div className="mt-2 space-y-1.5 bg-surface-subtle p-2.5 rounded-xl border border-border">
+                          <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full transition-[width,background-color] duration-300 ${passwordCriteria.strengthColor}`}
+                              style={{ width: `${Math.min(100, (password.length / 12) * 100)}%` }}
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 text-[10px]">
+                            <div
+                              className={`flex items-center gap-1 ${
+                                passwordCriteria.has12Chars ? 'text-brand font-bold' : 'text-ink-muted'
+                              }`}
+                            >
+                              {passwordCriteria.has12Chars ? (
+                                <CheckCircle2 className="w-3 h-3 text-brand" aria-hidden="true" />
+                              ) : (
+                                <span aria-hidden="true" className="w-3 text-center">
+                                  ○
+                                </span>
+                              )}
+                              <span>At least 12 characters</span>
+                            </div>
+                            <div
+                              className={`flex items-center gap-1 ${
+                                passwordCriteria.hasNumberOrSymbol ? 'text-brand font-bold' : 'text-ink-muted'
+                              }`}
+                            >
+                              {passwordCriteria.hasNumberOrSymbol ? (
+                                <CheckCircle2 className="w-3 h-3 text-brand" aria-hidden="true" />
+                              ) : (
+                                <span aria-hidden="true" className="w-3 text-center">
+                                  ○
+                                </span>
+                              )}
+                              <span>Number or symbol</span>
+                            </div>
+                          </div>
+                        </div>
                       )}
-                    </>
+                    </div>
+                  )}
+
+                  {showPasswordFields && (isRegister || mode === 'reset-password') && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="auth-confirm-password" className="text-[11px] font-bold text-ink-muted">
+                          Confirm Password <span className="text-danger">*</span>
+                        </label>
+                        {confirmPassword && (
+                          <span className={`text-[10px] font-semibold ${passwordsMatch ? 'text-brand' : 'text-danger'}`}>
+                            {passwordsMatch ? 'Passwords match' : 'Passwords do not match'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <Lock
+                          className="w-4 h-4 text-ink-subtle absolute left-3 top-3.5 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          id="auth-confirm-password"
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="new-password"
+                          value={confirmPassword}
+                          onBlur={() => markTouched('confirmPassword')}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Re-enter password"
+                          className={`${INPUT_FIELD_CLASS} pl-9 pr-9`}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {mode === 'login' && !isPhoneOtpFlow && (
+                    <div className="flex items-center justify-between pt-1">
+                      <div className="flex items-center gap-2 py-1">
+                        <button
+                          type="button"
+                          role="switch"
+                          id="auth-keep-signed-in"
+                          aria-checked={keepSignedIn}
+                          onClick={() => setKeepSignedIn(!keepSignedIn)}
+                          className={`w-9 h-5 rounded-full transition-colors relative flex items-center cursor-pointer ${
+                            keepSignedIn ? 'bg-brand' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`w-3.5 h-3.5 bg-white rounded-full transition-transform ml-0.5 shadow-sm ${
+                              keepSignedIn ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                        <label
+                          htmlFor="auth-keep-signed-in"
+                          className="text-[11px] text-ink-muted select-none cursor-pointer"
+                        >
+                          Keep me signed in
+                        </label>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchMode('forgot')}
+                        className="text-[11px] font-bold text-brand hover:underline min-h-[44px] px-1 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <KeyRound className="w-3 h-3" aria-hidden="true" />
+                        <span>Forgot password?</span>
+                      </button>
+                    </div>
                   )}
 
                   <Button
@@ -1149,6 +1372,10 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                             ? 'Verify Code & Create Workspace'
                             : 'Verify Code & Sign In'
                           : 'Send Verification Code (OTP)'
+                        : isPhonePasswordFlow
+                        ? isRegister
+                          ? 'Create Workspace with Phone'
+                          : 'Sign In with Phone'
                         : mode === 'register'
                         ? 'Launch Pharmacy Workspace'
                         : mode === 'forgot'
@@ -1167,6 +1394,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                   mode={mode}
                   busyProvider={busyProvider}
                   disabled={loading}
+                  providersStatus={providerStatus?.social}
                   onSelectProvider={handleSocialAuth}
                 />
               )}

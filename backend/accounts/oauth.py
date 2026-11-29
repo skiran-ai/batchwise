@@ -172,7 +172,11 @@ def _exchange_code_for_token(provider: str, code: str, code_verifier: str) -> st
         'redirect_uri': redirect_uri,
         'grant_type': 'authorization_code',
     }
-    headers = {'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'}
+    headers = {
+        'Accept': 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': 'BatchwiseAuth/1.0',
+    }
 
     if spec['pkce'] and code_verifier:
         form['code_verifier'] = code_verifier
@@ -224,7 +228,11 @@ def _fetch_provider_profile(provider: str, access_token: str) -> dict:
     spec = OAUTH_PROVIDER_SPECS[provider]
     req = urllib.request.Request(
         spec['userinfo_url'],
-        headers={'Authorization': f"Bearer {access_token}", 'Accept': 'application/json'},
+        headers={
+            'Authorization': f"Bearer {access_token}",
+            'Accept': 'application/json',
+            'User-Agent': 'BatchwiseAuth/1.0',
+        },
         method='GET',
     )
     try:

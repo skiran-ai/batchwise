@@ -6,6 +6,7 @@ from rest_framework import serializers
 from .auth_services import (
     create_pharmacy_workspace_user,
     find_user_by_identifier,
+    generate_unique_username,
     normalize_phone_number,
 )
 from .models import PharmacyProfile, SubscriptionPayment, User, upi_vpa_validator
@@ -77,10 +78,11 @@ class UserSerializer(serializers.ModelSerializer):
 class WorkspaceRegisterSerializer(serializers.Serializer):
     """
     Public SaaS signup: creates an isolated Pharmacy workspace and sets the founder as its ADMIN.
-    Supports optional canonical phone_number so founders can also sign in by phone.
+    Supports Email + Password OR Phone Number + Password registration so phone signup works
+    even when external SMS OTP gateways are not configured.
     """
-    username = serializers.CharField(max_length=150)
-    email = serializers.EmailField(required=True)
+    username = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    email = serializers.EmailField(required=False, allow_blank=True, default='')
     password = serializers.CharField(
         write_only=True,
         min_length=12,
@@ -91,7 +93,9 @@ class WorkspaceRegisterSerializer(serializers.Serializer):
     country_code = serializers.CharField(required=False, default='IN', max_length=5)
 
     def validate_username(self, value):
-        cleaned = value.strip()
+        cleaned = (value or '').strip()
+        if not cleaned:
+            return ''
         if len(cleaned) < 3:
             raise serializers.ValidationError("Username must be at least 3 characters long.")
         if not cleaned.replace('_', '').isalnum():
@@ -101,14 +105,21 @@ class WorkspaceRegisterSerializer(serializers.Serializer):
         return cleaned
 
     def validate_email(self, value):
-        cleaned = value.strip().lower()
+        cleaned = (value or '').strip().lower()
+        if not cleaned:
+            return ''
         if User.objects.filter(email__iexact=cleaned).exists():
             raise serializers.ValidationError("An account with this email already exists.")
         return cleaned
 
     def validate(self, attrs):
         raw_phone = (attrs.get('phone_number') or '').strip()
+        email = (attrs.get('email') or '').strip().lower()
         country = (attrs.get('country_code') or 'IN').upper()
+
+        if not email and not raw_phone:
+            raise serializers.ValidationError("Provide either a Work Email or a Mobile Phone Number.")
+
         if raw_phone:
             try:
                 canonical = normalize_phone_number(raw_phone, country)
@@ -122,12 +133,16 @@ class WorkspaceRegisterSerializer(serializers.Serializer):
                     {'phone_number': 'An account with this phone number already exists.'}
                 )
             attrs['phone_number'] = canonical
+
+        if not attrs.get('username'):
+            hint = email.split('@')[0] if email else f"phone_{re.sub(r'\\D', '', attrs.get('phone_number', ''))[-6:]}"
+            attrs['username'] = generate_unique_username(hint)
         return attrs
 
     def create(self, validated_data):
         return create_pharmacy_workspace_user(
             username=validated_data['username'],
-            email=validated_data['email'],
+            email=validated_data.get('email', ''),
             password=validated_data['password'],
             phone_number=validated_data.get('phone_number', ''),
             store_name=validated_data.get('store_name', ''),
@@ -202,7 +217,7 @@ class LoginSerializer(serializers.Serializer):
             raise serializers.ValidationError("Invalid credentials.")
         if not user.is_active:
             raise serializers.ValidationError("This account is inactive.")
-        if getattr(settings, 'REQUIRE_EMAIL_VERIFICATION', False) and not user.is_email_verified:
+        if getattr(settings, 'REQUIRE_EMAIL_VERIFICATION', False) and user.email and not user.is_email_verified:
             raise serializers.ValidationError("EMAIL_NOT_VERIFIED")
         if not user.pharmacy:
             user.pharmacy = PharmacyProfile.get_active_profile()

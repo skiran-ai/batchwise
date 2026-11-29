@@ -161,7 +161,15 @@ if not DEBUG:
 AUTH_USER_MODEL = 'accounts.User'
 
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://127.0.0.1:5173').rstrip('/')
-BACKEND_PUBLIC_URL = os.environ.get('BACKEND_PUBLIC_URL', 'http://127.0.0.1:8000').rstrip('/')
+_raw_backend_public_url = os.environ.get('BACKEND_PUBLIC_URL', '').strip()
+if _raw_backend_public_url:
+    BACKEND_PUBLIC_URL = _raw_backend_public_url.rstrip('/')
+elif _render_hostname:
+    BACKEND_PUBLIC_URL = f"https://{_render_hostname}".rstrip('/')
+else:
+    BACKEND_PUBLIC_URL = 'http://127.0.0.1:8000'
+if FRONTEND_URL.startswith(('http://', 'https://')) and FRONTEND_URL not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(FRONTEND_URL)
 REQUIRE_EMAIL_VERIFICATION = os.environ.get('DJANGO_REQUIRE_EMAIL_VERIFICATION', str(not DEBUG)).lower() == 'true'
 
 # Social OAuth 2.0 Providers (Google, Facebook, X / Twitter)

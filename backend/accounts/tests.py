@@ -86,6 +86,59 @@ class WorkspaceAuthAndStaffTests(APITestCase):
         REQUIRE_EMAIL_VERIFICATION=True,
         EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
     )
+    def test_phone_only_password_signup_and_signin_without_twilio_or_email(self):
+        # Empty email and empty phone must fail cleanly
+        neither = self.client.post(
+            self.register_url,
+            {
+                'store_name': 'Empty Auth Store',
+                'country_code': 'IN',
+                'password': 'PhoneSecurePass12',
+            },
+            format='json',
+        )
+        self.assertEqual(neither.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Two separate phone-only stores with no email should register & sign in immediately
+        reg_1 = self.client.post(
+            self.register_url,
+            {
+                'store_name': 'Malabar Phone Pharma',
+                'country_code': 'IN',
+                'phone_number': '9847011111',
+                'password': 'PhoneSecurePass12',
+            },
+            format='json',
+        )
+        self.assertEqual(reg_1.status_code, status.HTTP_201_CREATED)
+        self.assertIn('token', reg_1.data)
+        self.assertEqual(reg_1.data['user']['phone_number'], '+919847011111')
+
+        reg_2 = self.client.post(
+            self.register_url,
+            {
+                'store_name': 'Kochi Phone Pharma',
+                'country_code': 'IN',
+                'phone_number': '9847022222',
+                'password': 'PhoneSecurePass12',
+            },
+            format='json',
+        )
+        self.assertEqual(reg_2.status_code, status.HTTP_201_CREATED)
+        self.assertIn('token', reg_2.data)
+
+        phone_login = self.client.post(
+            self.login_url,
+            {'identifier': '9847011111', 'country_code': 'IN', 'password': 'PhoneSecurePass12'},
+            format='json',
+        )
+        self.assertEqual(phone_login.status_code, status.HTTP_200_OK)
+        self.assertEqual(phone_login.data['user']['pharmacy']['store_name'], 'Malabar Phone Pharma')
+
+    @override_settings(
+        REQUIRE_EMAIL_VERIFICATION=True,
+        EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    )
     def test_email_verification_and_password_reset_flow(self):
         mail.outbox = []
         reg_res = self.client.post(

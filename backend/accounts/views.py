@@ -104,9 +104,10 @@ class RegisterView(APIView):
         serializer = WorkspaceRegisterSerializer(data=request.data)
         if serializer.is_valid():
             user = serializer.save()
-            _send_verification_email(user)
+            if user.email:
+                _send_verification_email(user)
 
-            if settings.REQUIRE_EMAIL_VERIFICATION:
+            if settings.REQUIRE_EMAIL_VERIFICATION and user.email:
                 return Response(
                     {
                         "message": "Workspace created! Please verify your email inbox before signing in.",
