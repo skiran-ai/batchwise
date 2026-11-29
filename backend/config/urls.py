@@ -10,6 +10,7 @@ def health_check(request):
 
 
 urlpatterns = [
+    path('', health_check, name='root-health-check'),
     path('admin/', admin.site.urls),
     path('api/health/', health_check, name='health-check'),
     path('api/inventory/', include('inventory.urls')),

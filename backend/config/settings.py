@@ -32,6 +32,11 @@ elif not DEBUG and _raw_secret_key.startswith(('django-insecure', 'replace-with'
 SECRET_KEY = _raw_secret_key
 
 ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost')
+_render_hostname = os.environ.get('RENDER_EXTERNAL_HOSTNAME', '').strip()
+if _render_hostname:
+    for _host in (_render_hostname, '.onrender.com', '127.0.0.1', 'localhost'):
+        if _host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(_host)
 CSRF_TRUSTED_ORIGINS = _env_list(
     'DJANGO_CSRF_TRUSTED_ORIGINS',
     'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1,http://localhost'
@@ -59,6 +64,7 @@ ROOT_URLCONF = 'config.urls'
 HAS_WHITENOISE = importlib.util.find_spec('whitenoise') is not None
 
 MIDDLEWARE = [
+    'config.middleware.HealthCheckMiddleware',
     'django.middleware.security.SecurityMiddleware',
     *( ['whitenoise.middleware.WhiteNoiseMiddleware'] if HAS_WHITENOISE else [] ),
     'django.contrib.sessions.middleware.SessionMiddleware',
