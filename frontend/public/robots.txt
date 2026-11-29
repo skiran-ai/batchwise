@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /
 Allow: /login
+Allow: /register
 Allow: /privacy
 Allow: /terms
 Disallow: /admin/

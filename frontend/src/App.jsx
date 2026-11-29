@@ -36,6 +36,9 @@ const KNOWN_PUBLIC_PATHS = new Set([
   '/reset-password',
 ]);
 
+const INDEXABLE_PUBLIC_PATHS = new Set(['/', '/login', '/register', '/privacy', '/terms']);
+const PUBLIC_BASE_URL = 'https://batchwise-three.vercel.app';
+
 const ROUTE_ALIASES = {
   '/index.html': '/',
   '/home': '/',
@@ -89,6 +92,32 @@ const ROUTE_META = {
     description: 'The requested page could not be found on Batchwise.',
   },
 };
+
+function syncDocumentHeadMeta(metaKey, meta, isIndexable) {
+  const safeTitle = meta.title.slice(0, 60);
+  const safeDesc = meta.description.slice(0, 155);
+  const canonicalUrl = `${PUBLIC_BASE_URL}${metaKey === '/' ? '/' : metaKey}`;
+  const robotsValue = isIndexable
+    ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+    : 'noindex, nofollow';
+
+  document.title = safeTitle;
+  const headUpdates = [
+    ['link[rel="canonical"]', 'href', canonicalUrl],
+    ['meta[name="description"]', 'content', safeDesc],
+    ['meta[property="og:url"]', 'content', canonicalUrl],
+    ['meta[property="og:title"]', 'content', safeTitle],
+    ['meta[property="og:description"]', 'content', safeDesc],
+    ['meta[name="robots"]', 'content', robotsValue],
+    ['meta[name="googlebot"]', 'content', robotsValue],
+  ];
+  for (const [selector, attr, value] of headUpdates) {
+    const el = document.querySelector(selector);
+    if (el) {
+      el.setAttribute(attr, value);
+    }
+  }
+}
 
 export default function App() {
   const [pathname, setPathname] = useState(() => normalizePathname(window.location.pathname));
@@ -167,6 +196,7 @@ export default function App() {
   useEffect(() => {
     const isUnknown = !user && !KNOWN_PUBLIC_PATHS.has(pathname);
     const metaKey = isUnknown ? '/404' : ROUTE_META[pathname] ? pathname : '/';
+    const isIndexable = !user && INDEXABLE_PUBLIC_PATHS.has(metaKey);
     const meta = user
       ? {
           title: `${storeProfile?.store_name || 'Batchwise'} — Workspace`,
@@ -174,11 +204,7 @@ export default function App() {
         }
       : ROUTE_META[metaKey];
 
-    document.title = meta.title.slice(0, 60);
-    const descTag = document.querySelector('meta[name="description"]');
-    if (descTag) {
-      descTag.setAttribute('content', meta.description.slice(0, 155));
-    }
+    syncDocumentHeadMeta(metaKey, meta, isIndexable);
     trackEvent('page_view', { path: pathname });
   }, [pathname, user, storeProfile?.store_name]);
 

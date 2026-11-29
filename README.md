@@ -1,6 +1,9 @@
 # Batchwise — Precision Pharmacy ERP & FEFO POS
 
-Multi-tenant pharmacy operations platform enforcing **First-Expiry-First-Out (FEFO)** batch dispensing, PostgreSQL row-locked billing (`select_for_update`), pharmacist-reviewed AI supplier invoice extraction, and multi-provider authentication (`Email/Password`, `Phone OTP`, `Google`, `Facebook`, `X`).
+**Live App:** https://batchwise-three.vercel.app  
+**API Service:** https://batchwise-n9dt.onrender.com/api/health/
+
+Multi-tenant pharmacy operations platform enforcing **First-Expiry-First-Out (FEFO)** batch dispensing, PostgreSQL row-locked billing (`select_for_update`), pharmacist-reviewed AI supplier invoice extraction, and multi-provider authentication (`Email/Password`, `Phone OTP`, `Phone + Password`, `Google`, `Facebook`, `X`).
 
 ## Architecture
 - **Frontend:** React 19, Vite, Tailwind CSS v4, Three.js (`3D clinical hero`), Lucide icons ([`frontend/`](./frontend))

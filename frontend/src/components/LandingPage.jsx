@@ -135,6 +135,14 @@ const HERO_FALLBACK_MEDIA = (
   </div>
 );
 
+function handleSpaLink(e, navigateFn) {
+  if (!navigateFn || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+    return;
+  }
+  e.preventDefault();
+  navigateFn();
+}
+
 export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCookies }) {
   const [previewTab, setPreviewTab] = useState('fefo');
   const [pricingCycle, setPricingCycle] = useState('MONTHLY');
@@ -206,11 +214,21 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            <Button variant="secondary" size="md" onClick={() => onEnterApp()}>
+            <Button
+              href="/login"
+              variant="secondary"
+              size="md"
+              onClick={(e) => handleSpaLink(e, () => onEnterApp())}
+            >
               <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Sign In</span>
             </Button>
-            <Button variant="primary" size="md" onClick={() => onEnterApp()}>
+            <Button
+              href="/login"
+              variant="primary"
+              size="md"
+              onClick={(e) => handleSpaLink(e, () => onEnterApp())}
+            >
               <span>Portal</span>
               <ArrowRight className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
             </Button>
@@ -253,9 +271,10 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
 
               <div className="grid grid-cols-2 sm:flex sm:flex-row items-center justify-center lg:justify-start gap-2.5 sm:gap-3 pt-1">
                 <Button
+                  href="/login"
                   variant="primary"
                   size="lg"
-                  onClick={() => onEnterApp()}
+                  onClick={(e) => handleSpaLink(e, () => onEnterApp())}
                   className="w-full sm:w-auto rounded-full px-4 sm:px-7 shadow-lg group"
                 >
                   <span className="sm:hidden">Sign In</span>
@@ -661,9 +680,12 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
                 </p>
               </div>
               <Button
+                href="/register"
                 variant="brand"
                 size="lg"
-                onClick={() => onEnterApp()}
+                onClick={(e) =>
+                  handleSpaLink(e, onNavigateRoute ? () => onNavigateRoute('/register') : () => onEnterApp())
+                }
                 className="w-full md:w-auto shrink-0"
               >
                 <span>Open Batchwise Portal</span>
@@ -683,22 +705,38 @@ export default function LandingPage({ onEnterApp, onNavigateRoute, onManageCooki
             <span>— Precision Medicine Operations</span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4">
+            <a
+              href="/login"
+              onClick={(e) => handleSpaLink(e, () => onEnterApp())}
+              className="hover:text-ink font-semibold underline py-2 min-h-[44px] inline-flex items-center cursor-pointer"
+            >
+              Sign In
+            </a>
+            <a
+              href="/register"
+              onClick={(e) =>
+                handleSpaLink(e, onNavigateRoute ? () => onNavigateRoute('/register') : () => onEnterApp())
+              }
+              className="hover:text-ink font-semibold underline py-2 min-h-[44px] inline-flex items-center cursor-pointer"
+            >
+              Create Workspace
+            </a>
             {onNavigateRoute && (
               <>
-                <button
-                  type="button"
-                  onClick={() => onNavigateRoute('/privacy')}
-                  className="hover:text-ink font-semibold underline py-2 min-h-[44px] cursor-pointer"
+                <a
+                  href="/privacy"
+                  onClick={(e) => handleSpaLink(e, () => onNavigateRoute('/privacy'))}
+                  className="hover:text-ink font-semibold underline py-2 min-h-[44px] inline-flex items-center cursor-pointer"
                 >
                   Privacy Policy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigateRoute('/terms')}
-                  className="hover:text-ink font-semibold underline py-2 min-h-[44px] cursor-pointer"
+                </a>
+                <a
+                  href="/terms"
+                  onClick={(e) => handleSpaLink(e, () => onNavigateRoute('/terms'))}
+                  className="hover:text-ink font-semibold underline py-2 min-h-[44px] inline-flex items-center cursor-pointer"
                 >
                   Terms of Service
-                </button>
+                </a>
               </>
             )}
             {onManageCookies && (

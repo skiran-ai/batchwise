@@ -6,10 +6,27 @@ import postcssOklabFunction from '@csstools/postcss-oklab-function';
 import postcssColorMixFunction from '@csstools/postcss-color-mix-function';
 import postcssCascadeLayers from '@csstools/postcss-cascade-layers';
 
+function googleSiteVerificationPlugin() {
+  return {
+    name: 'batchwise-google-site-verification',
+    transformIndexHtml(html) {
+      const token = (process.env.VITE_GOOGLE_SITE_VERIFICATION || '').trim();
+      if (!token) return html;
+      const safeToken = token.replace(/[^A-Za-z0-9_-]/g, '');
+      if (!safeToken) return html;
+      return html.replace(
+        '</head>',
+        `    <meta name="google-site-verification" content="${safeToken}" />\n  </head>`
+      );
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
+    googleSiteVerificationPlugin(),
     legacy({
       targets: [
         'defaults',

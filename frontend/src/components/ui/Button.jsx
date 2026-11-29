@@ -21,20 +21,27 @@ export const INPUT_FIELD_CLASS =
 
 export default function Button({
   type = 'button',
+  href,
   variant = 'primary',
   size = 'md',
   className = '',
   children,
   ...props
 }) {
+  const classes = `inline-flex items-center justify-center font-bold whitespace-nowrap cursor-pointer transition-[background-color,border-color,color,box-shadow,transform] duration-150 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+    VARIANT_CLASSES[variant] || VARIANT_CLASSES.primary
+  } ${SIZE_CLASSES[size] || SIZE_CLASSES.md} ${className}`;
+
+  if (href) {
+    return (
+      <a href={href} className={classes} {...props}>
+        {children}
+      </a>
+    );
+  }
+
   return (
-    <button
-      type={type}
-      className={`inline-flex items-center justify-center font-bold whitespace-nowrap cursor-pointer transition-[background-color,border-color,color,box-shadow,transform] duration-150 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
-        VARIANT_CLASSES[variant] || VARIANT_CLASSES.primary
-      } ${SIZE_CLASSES[size] || SIZE_CLASSES.md} ${className}`}
-      {...props}
-    >
+    <button type={type} className={classes} {...props}>
       {children}
     </button>
   );
