@@ -49,6 +49,15 @@ from .subscription_plans import get_plan_pricing, serialize_public_plans
 logger = logging.getLogger(__name__)
 
 
+def _is_email_delivery_active() -> bool:
+    backend = getattr(settings, 'EMAIL_BACKEND', '') or ''
+    if not backend or backend == 'django.core.mail.backends.console.EmailBackend':
+        return False
+    if backend.endswith('smtp.EmailBackend'):
+        return bool(getattr(settings, 'EMAIL_HOST', '').strip())
+    return True
+
+
 def _send_account_token_email(
     user: User,
     *,
@@ -212,6 +221,10 @@ class OAuthProvidersView(APIView):
                     "sms_configured": is_twilio_configured(),
                     "console_dev": bool(settings.DEBUG and not is_twilio_configured()),
                 },
+                "email": {
+                    "smtp_configured": _is_email_delivery_active(),
+                    "verification_required": bool(settings.REQUIRE_EMAIL_VERIFICATION),
+                },
             }
         )
 
@@ -362,6 +375,17 @@ class PasswordResetRequestView(APIView):
     throttle_scope = 'auth'
 
     def post(self, request):
+        if not _is_email_delivery_active():
+            return Response(
+                {
+                    'code': 'EMAIL_RESET_UNAVAILABLE',
+                    'error': (
+                        'Automated email delivery is temporarily unavailable. '
+                        'Ask your pharmacy Admin to reset your password or sign in with Phone Number.'
+                    ),
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         email = (request.data.get('email') or '').strip().lower()
         if not email:
             return Response({'error': 'Email address is required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -562,8 +586,8 @@ class SubscriptionCheckoutView(APIView):
             return Response(
                 {
                     'error': (
-                        'Platform UPI settlement is not configured yet. '
-                        'Set PLATFORM_UPI_VPA in backend environment settings.'
+                        'Direct UPI subscription upgrade is temporarily unavailable. '
+                        'Continue enjoying your 14-day trial or contact Batchwise support.'
                     )
                 },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,

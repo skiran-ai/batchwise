@@ -287,7 +287,7 @@ function SubscriptionModalContent({ storeProfile, onClose, onSubscriptionUpdated
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
-              Platform UPI receiver is not configured in backend settings (`PLATFORM_UPI_VPA`).
+              Direct UPI upgrade is temporarily unavailable. Continue enjoying your 14-day full clinical trial or contact Batchwise support.
             </div>
           )}
 

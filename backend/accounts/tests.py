@@ -197,6 +197,14 @@ class WorkspaceAuthAndStaffTests(APITestCase):
         )
         self.assertEqual(reuse_res.status_code, status.HTTP_400_BAD_REQUEST)
 
+        with override_settings(EMAIL_BACKEND='django.core.mail.backends.console.EmailBackend'):
+            status_res = self.client.get(self.oauth_providers_url)
+            self.assertEqual(status_res.status_code, status.HTTP_200_OK)
+            self.assertFalse(status_res.data['email']['smtp_configured'])
+            unavail_res = self.client.post(self.reset_req_url, {'email': 'verify@meds.in'}, format='json')
+            self.assertEqual(unavail_res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(unavail_res.data['code'], 'EMAIL_RESET_UNAVAILABLE')
+
     def test_admin_provisions_staff_and_blocks_cashier_from_vpa_tampering(self):
         admin_res = self.client.post(
             self.register_url,

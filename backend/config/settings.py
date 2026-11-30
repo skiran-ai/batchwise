@@ -168,9 +168,11 @@ elif _render_hostname:
     BACKEND_PUBLIC_URL = f"https://{_render_hostname}".rstrip('/')
 else:
     BACKEND_PUBLIC_URL = 'http://127.0.0.1:8000'
-if FRONTEND_URL.startswith(('http://', 'https://')) and FRONTEND_URL not in CSRF_TRUSTED_ORIGINS:
-    CSRF_TRUSTED_ORIGINS.append(FRONTEND_URL)
-REQUIRE_EMAIL_VERIFICATION = os.environ.get('DJANGO_REQUIRE_EMAIL_VERIFICATION', str(not DEBUG)).lower() == 'true'
+if FRONTEND_URL.startswith(('http://', 'https://')):
+    if FRONTEND_URL not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(FRONTEND_URL)
+    if FRONTEND_URL not in CORS_ALLOWED_ORIGINS:
+        CORS_ALLOWED_ORIGINS.append(FRONTEND_URL)
 
 # Social OAuth 2.0 Providers (Google, Facebook, X / Twitter)
 GOOGLE_OAUTH_CLIENT_ID = os.environ.get('GOOGLE_OAUTH_CLIENT_ID', '').strip()
@@ -192,12 +194,21 @@ PLATFORM_UPI_PHONE = os.environ.get('PLATFORM_UPI_PHONE', '').strip()
 
 # Email Configuration (Console in dev; SMTP via env in production)
 EMAIL_BACKEND = os.environ.get('DJANGO_EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
-EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '').strip()
 EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
 EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'True').lower() == 'true'
-EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '').strip()
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'noreply@batchwise.app')
+EMAIL_DELIVERY_CONFIGURED = (
+    EMAIL_BACKEND != 'django.core.mail.backends.console.EmailBackend'
+    and (not EMAIL_BACKEND.endswith('smtp.EmailBackend') or bool(EMAIL_HOST))
+)
+_raw_require_email_verify = os.environ.get('DJANGO_REQUIRE_EMAIL_VERIFICATION', '').strip().lower()
+if _raw_require_email_verify in ('true', 'false'):
+    REQUIRE_EMAIL_VERIFICATION = _raw_require_email_verify == 'true' and EMAIL_DELIVERY_CONFIGURED
+else:
+    REQUIRE_EMAIL_VERIFICATION = (not DEBUG) and EMAIL_DELIVERY_CONFIGURED
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [

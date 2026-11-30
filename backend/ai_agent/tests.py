@@ -103,3 +103,19 @@ class AIBillIngestionAndAuditTests(APITestCase):
 
             second = self.client.post('/api/ai/draft-purchase-bill/', {'invoice_text': raw_invoice}, format='json')
             self.assertEqual(second.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_unstructured_upload_or_non_iso_date_warns_cleanly_without_500(self):
+        self.client.force_authenticate(user=self.inv_staff)
+        mock_payload = {
+            'supplier_name': 'Safe Supplier',
+            'invoice_number': 'INV-DATE-1',
+            'invoice_date': '30/11/2026',
+            'items': [],
+        }
+        with patch('ai_agent.providers.RuleBasedFallbackProvider.extract_bill_data', return_value=mock_payload), patch(
+            'ai_agent.services.get_llm_provider', return_value=RuleBasedFallbackProvider()
+        ):
+            res = self.client.post('/api/ai/draft-purchase-bill/', {'invoice_text': 'unstructured receipt scan'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(len(res.data['audit_warnings']) >= 1)
+        self.assertEqual(res.data['draft_bill']['invoice_date'], '2026-11-30')

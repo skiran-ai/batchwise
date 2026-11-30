@@ -1,10 +1,28 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from django.db import transaction
+from django.utils.dateparse import parse_date
 
 from inventory.models import Product, Batch
 from purchases.models import Supplier, PurchaseBill, PurchaseItem
 from .providers import get_llm_provider
+
+
+def _safe_date(raw_value, fallback: date) -> date:
+    if isinstance(raw_value, date):
+        return raw_value
+    text = str(raw_value or '').strip()
+    if not text:
+        return fallback
+    parsed = parse_date(text)
+    if parsed:
+        return parsed
+    for fmt in ('%d/%m/%Y', '%d-%m-%Y', '%m/%d/%Y', '%m/%y'):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return fallback
 
 
 class PurchaseBillAgent:
@@ -41,7 +59,7 @@ class PurchaseBillAgent:
 
         supplier_name = (extracted.get("supplier_name") or "Unknown Supplier").strip()
         invoice_number = (extracted.get("invoice_number") or f"DRAFT-{date.today().strftime('%Y%m%d')}").strip()
-        invoice_date = extracted.get("invoice_date") or date.today().isoformat()
+        invoice_date = _safe_date(extracted.get("invoice_date"), date.today())
         raw_items = extracted.get("items", [])
 
         supplier, _ = Supplier.objects.get_or_create(
@@ -113,12 +131,17 @@ class PurchaseBillAgent:
                 bill=bill,
                 product=product,
                 batch_number=item.get("batch_number", "BATCH-X"),
-                expiry_date=item.get("expiry_date", "2027-12-31"),
+                expiry_date=_safe_date(item.get("expiry_date"), date(2027, 12, 31)),
                 quantity=quantity,
                 purchase_rate=prate,
                 mrp=mrp,
                 sale_rate=srate,
                 subtotal=subtotal
+            )
+
+        if not raw_items:
+            audit_warnings.append(
+                "No medicine line items were extracted automatically. Paste structured invoice text or use the sample format above before approving."
             )
 
         bill.total_amount = total_amount
