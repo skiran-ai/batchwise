@@ -22,8 +22,6 @@ import {
   Globe,
   KeyRound,
   MessageSquare,
-  Copy,
-  Check,
 } from 'lucide-react';
 
 const COUNTRY_OPTIONS = [
@@ -41,11 +39,11 @@ const PROVIDER_LABELS = {
   twitter: 'X (Twitter)',
 };
 
-const OAUTH_ENV_KEYS = {
-  google: ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET'],
-  facebook: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
-  twitter: ['TWITTER_OAUTH_CLIENT_ID', 'TWITTER_OAUTH_CLIENT_SECRET'],
-};
+function formatMethodList(items) {
+  if (items.length <= 1) return items[0] || '';
+  if (items.length === 2) return `${items[0]} or ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, or ${items[items.length - 1]}`;
+}
 
 function getInitialOAuthError(params) {
   if (!params.oauthError) return '';
@@ -78,8 +76,6 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
   const [authMethod, setAuthMethod] = useState('credentials'); // 'credentials' | 'phone'
   const [phoneSubMode, setPhoneSubMode] = useState('auto'); // 'auto' | 'otp' | 'password'
   const [providerStatus, setProviderStatus] = useState(null);
-  const [oauthSetupGuide, setOauthSetupGuide] = useState(null);
-  const [copiedUri, setCopiedUri] = useState(false);
   const [storeName, setStoreName] = useState('');
   const [countryCode, setCountryCode] = useState('IN');
   const [username, setUsername] = useState('');
@@ -271,6 +267,15 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
   const otpAvailable = Boolean(
     providerStatus?.phone_otp?.sms_configured || providerStatus?.phone_otp?.console_dev
   );
+  const enabledSocialLabels = ['google', 'facebook', 'twitter']
+    .filter((id) => providerStatus?.social?.[id]?.configured === true)
+    .map((id) => (id === 'twitter' ? 'X' : PROVIDER_LABELS[id]));
+  const methodsSummary = formatMethodList([
+    ...(isRegister ? ['Email'] : ['Username', 'Email']),
+    'Phone Number',
+    ...(otpAvailable ? ['Phone OTP'] : []),
+    ...enabledSocialLabels,
+  ]);
   const effectivePhoneMode =
     phoneSubMode === 'otp'
       ? 'otp'
@@ -340,7 +345,6 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
     setErrorMsg('');
     setInfoMsg('');
     setNeedsVerify(false);
-    setOauthSetupGuide(null);
   };
 
   const handleSwitchMode = (nextMode) => {
@@ -400,7 +404,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
       captureException(err, { scope: 'auth_phone_send_otp' });
       if (err.response?.data?.code === 'SMS_NOT_CONFIGURED') {
         setPhoneSubMode('password');
-        setInfoMsg('Live SMS OTP requires Twilio keys on Render. Switched to Phone Number + Password.');
+        setInfoMsg('Switched to Phone Number + Password sign-in.');
       } else {
         setErrorMsg(extractApiError(err, 'Could not send phone verification code.'));
       }
@@ -409,27 +413,10 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
     }
   };
 
-  const handleCopyCallbackUri = async (uri) => {
-    if (!uri) return;
-    try {
-      await navigator.clipboard.writeText(uri);
-      setCopiedUri(true);
-      setTimeout(() => setCopiedUri(false), 1800);
-    } catch {
-      setCopiedUri(false);
-    }
-  };
-
   const handleSocialAuth = async (provider) => {
     resetAuthMessages();
     const meta = providerStatus?.social?.[provider];
-    if (meta && meta.configured === false) {
-      setOauthSetupGuide({
-        provider,
-        label: PROVIDER_LABELS[provider] || provider,
-        callbackUri: meta.callback_uri,
-        envKeys: OAUTH_ENV_KEYS[provider] || [],
-      });
+    if (meta && meta.configured !== true) {
       return;
     }
 
@@ -447,12 +434,15 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
       captureException(err, { scope: `auth_oauth_${provider}` });
       const data = err.response?.data;
       if (data?.code === 'PROVIDER_NOT_CONFIGURED') {
-        setOauthSetupGuide({
-          provider,
-          label: PROVIDER_LABELS[provider] || provider,
-          callbackUri: data.callback_uri || meta?.callback_uri || '',
-          envKeys: data.required_env || OAUTH_ENV_KEYS[provider] || [],
-        });
+        setErrorMsg(
+          `${PROVIDER_LABELS[provider] || provider} sign-in is temporarily unavailable. Please use Email or Phone Number.`
+        );
+        api
+          .get('/accounts/oauth/providers/')
+          .then((res) => {
+            if (res.data) setProviderStatus(res.data);
+          })
+          .catch(() => {});
       } else {
         setErrorMsg(
           extractApiError(
@@ -492,7 +482,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
         captureException(err, { scope: 'auth_phone_verify_otp' });
         if (err.response?.data?.code === 'SMS_NOT_CONFIGURED') {
           setPhoneSubMode('password');
-          setInfoMsg('SMS OTP requires Twilio keys on the server. Switched to Phone Number + Password.');
+          setInfoMsg('Switched to Phone Number + Password sign-in.');
         } else {
           setErrorMsg(extractApiError(err, 'Unable to verify phone code.'));
         }
@@ -666,7 +656,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                 <ul className="space-y-1.5 text-xs text-slate-200">
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-                    <span>Sign up with Google, Facebook, X, Phone OTP, or Email</span>
+                    <span>Sign up fast with {methodsSummary}</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
@@ -686,7 +676,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                 <div className="text-[11px] text-slate-300 space-y-1">
                   <span className="font-bold text-white block">Multi-Provider Workspace Security</span>
                   <p className="text-slate-300 text-[10px]">
-                    Supports Username, Phone Number OTP, Google, Facebook, and X OAuth 2.0 PKCE with tenant isolation.
+                    Supports {methodsSummary} with complete multi-tenant data isolation.
                   </p>
                 </div>
               </>
@@ -745,14 +735,14 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                 </div>
                 <p className="text-xs text-ink-muted leading-relaxed">
                   {mode === 'register'
-                    ? 'Create your store workspace with Email/Phone, Phone OTP, Google, Facebook, or X.'
+                    ? `Create your store workspace with ${methodsSummary}.`
                     : mode === 'forgot'
                     ? 'Enter your verified work email to receive an expiring password reset link.'
                     : mode === 'reset-password'
                     ? 'Choose a new strong 12+ character password.'
                     : mode === 'verify-email'
                     ? 'Verifying your email activation link...'
-                    : 'Sign in with Username, Phone Number, Phone OTP, Google, Facebook, or X.'}
+                    : `Sign in with ${methodsSummary}.`}
                 </p>
               </div>
 
@@ -790,57 +780,6 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                     <Phone className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
                     <span>Phone Number</span>
                   </button>
-                </div>
-              )}
-
-              {oauthSetupGuide && (
-                <div
-                  role="status"
-                  className="p-3.5 my-3 bg-amber-50 border border-amber-200 text-amber-950 rounded-2xl text-xs space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="font-bold">
-                      {oauthSetupGuide.label} OAuth requires App Keys on the Server
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setOauthSetupGuide(null)}
-                      className="text-[11px] font-bold text-amber-900 hover:underline cursor-pointer shrink-0"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-amber-900">
-                    Add{' '}
-                    <span className="font-mono font-bold">
-                      {oauthSetupGuide.envKeys.join(' & ')}
-                    </span>{' '}
-                    in Render Dashboard -&gt; Environment, and register this Authorized Redirect URI in your {oauthSetupGuide.label} Developer App:
-                  </p>
-                  {oauthSetupGuide.callbackUri && (
-                    <div className="flex items-center gap-2 p-2 rounded-xl bg-surface border border-amber-200">
-                      <code className="text-[10px] font-mono text-ink truncate flex-1">
-                        {oauthSetupGuide.callbackUri}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCallbackUri(oauthSetupGuide.callbackUri)}
-                        className="px-2.5 py-1 rounded-lg bg-surface-subtle hover:bg-surface-muted border border-border text-ink font-bold text-[10px] inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                      >
-                        {copiedUri ? (
-                          <>
-                            <Check className="w-3 h-3 text-brand" aria-hidden="true" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" aria-hidden="true" />
-                            <span>Copy URI</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -943,9 +882,7 @@ export default function AuthScreen({ onLoginSuccess, onBackToHome, initialMode =
                       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-subtle border border-border text-[11px]">
                         <span className="font-semibold text-ink-muted">
                           {isPhoneOtpFlow
-                            ? otpAvailable
-                              ? 'Mode: 6-Digit SMS Verification Code'
-                              : 'Mode: SMS Verification (Requires Twilio keys)'
+                            ? 'Mode: 6-Digit SMS Verification Code'
                             : 'Mode: Direct Phone Number + Password'}
                         </span>
                         {otpAvailable && (

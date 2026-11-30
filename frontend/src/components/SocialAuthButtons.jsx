@@ -59,7 +59,20 @@ export default function SocialAuthButtons({
   providersStatus = null,
   onSelectProvider,
 }) {
+  const enabledProviders = PROVIDERS.filter(
+    (provider) => providersStatus?.[provider.id]?.configured === true
+  );
+  if (enabledProviders.length === 0) {
+    return null;
+  }
+
   const actionWord = mode === 'register' ? 'Sign up' : 'Sign in';
+  const gridColsClass =
+    enabledProviders.length === 1
+      ? 'grid-cols-1'
+      : enabledProviders.length === 2
+      ? 'grid-cols-1 sm:grid-cols-2'
+      : 'grid-cols-1 sm:grid-cols-3';
 
   return (
     <div className="space-y-3 pt-1">
@@ -71,31 +84,20 @@ export default function SocialAuthButtons({
         <div aria-hidden="true" className="w-full border-t border-border" />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        {PROVIDERS.map((provider) => {
+      <div className={`grid ${gridColsClass} gap-2.5`}>
+        {enabledProviders.map((provider) => {
           const isBusy = busyProvider === provider.id;
-          const providerMeta = providersStatus?.[provider.id];
-          const needsSetup = providerMeta && providerMeta.configured === false;
           return (
             <button
               key={provider.id}
               type="button"
               disabled={disabled || Boolean(busyProvider)}
-              aria-label={`${actionWord} with ${provider.label}${needsSetup ? ' (Setup required)' : ''}`}
+              aria-label={`${actionWord} with ${provider.label}`}
               onClick={() => onSelectProvider(provider.id)}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-ink text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-2xs ${
-                needsSetup
-                  ? 'border-border/80 bg-surface-subtle hover:bg-surface hover:border-amber-300'
-                  : 'border-border bg-surface hover:bg-surface-subtle hover:border-slate-300'
-              }`}
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-border bg-surface hover:bg-surface-subtle hover:border-slate-300 text-ink text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
             >
               {provider.icon}
               <span>{isBusy ? 'Connecting...' : provider.label}</span>
-              {needsSetup && !isBusy && (
-                <span className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
-                  Setup
-                </span>
-              )}
             </button>
           );
         })}
